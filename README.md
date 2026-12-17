@@ -2,6 +2,8 @@
 
 [English](README_EN.md) | 简体中文
 
+> **在线烧录**：打开 **<https://c3.xwrt.dev/>** 即可用浏览器（Chrome / Edge / 最新版 Firefox，Web Serial）直接给 ESP32-C3 烧录本固件，同一页面还提供固件下载与接线图，无需安装 Python 或 esptool。
+
 一个基于 ESP-IDF 的小型桌面监视器：在 0.96" SSD1306 OLED 上轮询显示多个数据源：
 
 - **OpenCode Go 订阅**：5 小时 / 每周 / 每月 三个额度窗口的已用百分比与重置倒计时
@@ -101,7 +103,9 @@
 
 ## 编译与烧录
 
-环境：ESP-IDF v5.5.x。
+**在线烧录（推荐）**：<https://c3.xwrt.dev/> —— 浏览器通过 Web Serial 直接烧录合并固件（支持 Chrome / Edge / 最新版 Firefox），也可在页面内下载 `.bin` 合并固件与查看 Waveshare ESP32-C3-Zero 接线图。
+
+**本地编译烧录**：环境 ESP-IDF v5.5.x。
 
 ```bash
 source <ESP-IDF 目录>/export.sh

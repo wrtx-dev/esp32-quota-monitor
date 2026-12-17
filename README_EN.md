@@ -2,6 +2,8 @@
 
 English | [简体中文](README.md)
 
+> **Web flasher**: open **<https://c3.xwrt.dev/>** to flash this firmware onto an ESP32-C3 straight from your browser (Chrome / Edge / latest Firefox, Web Serial). The same page also offers the merged firmware download and the wiring diagram — no Python or esptool installation needed.
+
 A small ESP-IDF desktop monitor that polls several data sources and shows them on a 0.96" SSD1306 OLED:
 
 - **OpenCode Go subscription** — used percentage and reset countdown for the 5-hour, weekly and monthly quota windows
@@ -117,7 +119,9 @@ Pinout (same wiring as the Arduino robot-eyes board):
 
 ## Build and flash
 
-Requirements: ESP-IDF v5.5.x.
+**Flash online (recommended)**: <https://c3.xwrt.dev/> — flash the merged firmware from your browser over Web Serial (Chrome / Edge / latest Firefox), and download the `.bin` or view the Waveshare ESP32-C3-Zero wiring diagram on the same page.
+
+**Build and flash locally**: requirements ESP-IDF v5.5.x.
 
 ```bash
 source <ESP-IDF directory>/export.sh
