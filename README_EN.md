@@ -50,35 +50,36 @@ Pinout (same wiring as the Arduino robot-eyes board):
   - DeepSeek: extrapolates from the balance drop rate — `EMPTY IN 50m0s` (`50m0s后耗尽`), `STABLE` (`不会耗尽`)
     when not decreasing, `UNAVAILABLE` (`不可用`) when unusable, `--` with too few samples. Prediction needs at
     least 2 samples spanning ≥ 60 seconds with a synced clock.
-- **Mascot face page (Mochi-style, own renderer — no RoboEyes library)**: a full-screen 128×64 animated face with
-  6 moods mapped from the current state and lively random variations at ~12 fps:
-  - `happy` (all good): blinking, wandering pupils, random `^_^` eyes / wink / open-mouth bounce / star eyes + blush;
-  - `curious/idle` (no data): wandering pupils, occasional small "o" mouth;
-  - `worried` (usage ≥ 75% or balance ≤ 10): worried brows, frown, dripping sweat drop, occasional shiver;
-  - `stressed` (≥ 90% / rate-limited / balance unavailable): angry brows, squinting or `><` eyes, shaking;
-  - `dizzy` (request errors): `><` eyes, wavy mouth, wobble;
-  - `sleepy` (offline or no accounts): closed arcs, floating `z`s.
-- **Display content is web-configurable**: see the "Display content" switches — overview page, mascot face, trend
-  page, each OpenCode meter row (shown/hidden independently; rows are vertically centred when fewer are enabled)
-  and the DeepSeek granted/topped-up rows can all be toggled.
+- **Display content is web-configurable**: see the "Display content" switches — overview page, trend page, each
+  OpenCode meter row (shown/hidden independently; rows are vertically centred when fewer are enabled) and the
+  DeepSeek granted/topped-up rows can all be toggled.
 - **Multiple accounts & rotation**:
-  - page table: `overview page (with ≥ 2 accounts, when enabled)` + `mascot face (when enabled)` + per account
-    `usage page` + `trend page (when enabled)`; auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
+  - page table: `overview page (with ≥ 2 accounts, when enabled)` + per account `usage page` +
+    `trend page (when enabled)`; auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
   - page changes use a **horizontal slide animation** (~6 frames / 250 ms: the old page slides out left while the
     new page enters from the right starting with its left edge; composed from a framebuffer + off-screen buffer and
     flushed to I2C frame by frame);
   - short-press BOOT: switch to the next page immediately (with slide animation) and **pause auto rotation**;
     auto rotation resumes 30 seconds after the last press;
   - hold BOOT for 3 seconds: enter WiFi setup mode.
-- **Standby clock + screen off** (idle time since the last button press, configurable on the web page):
-  - after the "standby clock" timeout (default 30 s, 0 = off) the OLED switches to a clock page: date + weekday,
-    a 24px `HH:MM` time, a divider and a one-line summary of the most critical account (`GO MAIN 78%`,
-    `DEEPSEEK 110.00`, `NO WIFI`, `NO DATA`);
+- **Standby display (clock / mascot face) + screen off** (idle time since the last button press, web configurable):
+  - after the "standby after" timeout (default 30 s, 0 = off) the OLED enters standby and shows one of:
+    - **Clock only**: date + weekday, a 24px `HH:MM` time, a divider and a one-line summary of the most critical
+      account (`GO MAIN 78%`, `DEEPSEEK 110.00`, `NO WIFI`, `NO DATA`); timezone configurable (UTC -12..14, default +8);
+    - **Mascot face only**: a full-screen 128×64 Mochi-style animated face (own renderer, no RoboEyes library) at
+      ~12 fps, 6 moods mapped from the current state plus lively random variations:
+      - `happy` (all good): blinking, wandering pupils, random `^_^` eyes / wink / open-mouth bounce / star eyes + blush;
+      - `curious/idle` (no data): wandering pupils, occasional small "o" mouth;
+      - `worried` (≥ 75% or balance ≤ 10, or some account error): worried brows, frown, dripping sweat drop, shiver;
+      - `stressed` (≥ 90% / rate-limited / balance unavailable): angry brows, squinting or `><` eyes, shaking;
+      - `dizzy` (all requests failing): `><` eyes, wavy mouth, wobble;
+      - `sleepy` (offline): closed arcs, floating `z`s;
+    - **Rotate clock & face** (default): alternates between clock and face every "OLED rotation interval" with the
+      slide animation;
   - after the "screen off" timeout (default 0 = never, up to 3600 s) the panel is turned off via SSD1306 `0xAE`
     and drawing stops (data keeps refreshing in the background);
   - any BOOT press or saving the web config wakes the screen and resets the idle timer (the wake press does not
-    switch pages);
-  - timezone is configurable (UTC offset -12..14, default +8) and used to render local time;
+    switch pages or standby items);
   - screen contrast is adjustable on the web page (slider 20–255, default 207, applied immediately).
 - **Onboard LED (WS2812) controllable from the web page**, five modes (persisted in NVS, applied immediately):
   - `Status indicator (default)`: breathing LED — blue = fetching, purple = setup mode, green = all good,
@@ -104,9 +105,9 @@ Pinout (same wiring as the Arduino robot-eyes board):
     - data refresh interval (15–3600 s, default 60 s)
     - UI language (Chinese / English); switching reloads the page in the new language immediately
     - onboard LED: mode (status / off / steady red / steady green / multi-colour blink) and brightness
-    - screen: contrast (20–255), standby clock timeout (0–3600 s), screen-off timeout (0–3600 s),
-      standby clock timezone (UTC -12..14)
-    - display content: overview / mascot face / trend page / OpenCode 5-hour, weekly, monthly rows /
+    - screen: contrast (20–255), standby after (0–3600 s), standby display (clock / mascot face / rotate both),
+      screen-off timeout (0–3600 s), timezone (UTC -12..14)
+    - display content: overview / trend page / OpenCode 5-hour, weekly, monthly rows /
       DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
@@ -150,7 +151,7 @@ full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
    page and a trend page per account; every page shows the account name and page index in its top strip, and page
    changes use the slide animation). Short-press BOOT to switch pages manually (auto rotation pauses and resumes
    30 s after the last press); hold BOOT for 3 s to re-enter WiFi setup. After 30 s without input the OLED enters
-   the standby clock; press BOOT to wake.
+   standby display (clock / mascot face / both rotating, selectable on the web page); press BOOT to wake.
 
 ## Project layout
 
@@ -168,7 +169,7 @@ main/
   usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance
   ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
                     trend page (sparkline + prediction), standby clock, error page, message pages, setup page
-  face.c/.h         procedural mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
+  face.c/.h         procedural standby mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
   web.c/.h          HTTP server (/ , /status, /scan, /save), captive DNS, per-account result cache
   www/portal_zh.html / portal_en.html  provisioning page (WiFi only, served at / in AP mode)
   www/index_zh.html  / index_en.html   monitor settings page (multi-account status + account editor + LED /
@@ -207,8 +208,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "rotate": 10,
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
-  "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
-  "display": { "overview": true, "face": true, "trend": true,
+  "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
+  "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
@@ -221,7 +222,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 is kept (the page never receives plaintext keys). When `old` is `null`, `key` is required, otherwise the entry is
 ignored. Up to 6 accounts; names keep printable ASCII characters only.
 `led.mode` is one of `status` / `off` / `red` / `green` / `rainbow`; `brightness` is 5–100.
-`screen`: `contrast` 20–255, `clock` / `off` 0–3600 s (0 disables), `tz` UTC offset hours (-12..14).
+`screen`: `contrast` 20–255, `clock` is the standby timeout in seconds (0–3600, 0 disables standby), `standby` is
+`clock` / `face` / `both`, `off` is the screen-off timeout (0–3600 s, 0 = never), `tz` is the UTC offset hours (-12..14).
 `display`: boolean switches for OLED pages and fields; if `rolling/weekly/monthly` are all false, `rolling` is forced on.
 Changing only the LED, screen, display or language does not reset fetched account data (no extra requests are
 triggered); saving from the web page wakes the screen and resets the idle timer.
@@ -233,8 +235,8 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
   "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
   "led": { "mode": "red", "brightness": 50 },
-  "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
-  "display": { "overview": true, "face": true, "trend": true,
+  "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
+  "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",

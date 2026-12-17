@@ -27,10 +27,15 @@ typedef struct {
 #define DISP_FLAG_WEEKLY    (1u << 3)  // OpenCode weekly meter row
 #define DISP_FLAG_MONTHLY   (1u << 4)  // OpenCode monthly meter row
 #define DISP_FLAG_DS_BREAK  (1u << 5)  // DeepSeek granted/topped-up rows
-#define DISP_FLAG_FACE      (1u << 6)  // mascot face page
 #define DISP_FLAG_ALL       (DISP_FLAG_OVERVIEW | DISP_FLAG_TREND | DISP_FLAG_ROLLING | \
-                             DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY | DISP_FLAG_DS_BREAK | DISP_FLAG_FACE)
+                             DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY | DISP_FLAG_DS_BREAK)
 #define DISP_FLAG_DEFAULT   DISP_FLAG_ALL
+
+// What the OLED shows while idle (standby): clock only, mascot face only,
+// or rotating between the two every rotate_sec.
+#define STANDBY_CLOCK 0
+#define STANDBY_FACE 1
+#define STANDBY_BOTH 2
 
 // Onboard WS2812 LED behaviour, configurable from the web page.
 #define LED_MODE_STATUS 0   // follow device/usage state (default)
@@ -48,7 +53,8 @@ typedef struct {
     uint8_t led_mode;       // LED_MODE_*
     uint8_t led_brightness; // 5..100 (%)
     uint8_t screen_contrast;      // 20..255 (SSD1306 contrast)
-    uint16_t clock_timeout_sec;   // idle seconds before standby clock, 0 = off
+    uint16_t clock_timeout_sec;   // idle seconds before standby starts, 0 = off
+    uint8_t standby_mode;         // STANDBY_CLOCK / FACE / BOTH
     uint16_t screen_timeout_sec;  // idle seconds before screen off, 0 = never
     int8_t tz_offset;             // local time UTC offset in hours, -12..14
     uint8_t display_flags;        // DISP_FLAG_* bitmask (what the OLED shows)

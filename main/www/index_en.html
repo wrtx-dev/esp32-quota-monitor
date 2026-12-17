@@ -127,8 +127,15 @@
     <label for="scrContrast">Screen contrast <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
 
-    <label for="clkTimeout">Standby clock (seconds, 0 = off)</label>
+    <label for="clkTimeout">Standby after (seconds, 0 = off)</label>
     <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
+
+    <label for="standbyMode">Standby display</label>
+    <select id="standbyMode">
+      <option value="clock">Clock only</option>
+      <option value="face">Mascot face only</option>
+      <option value="both">Rotate clock &amp; face</option>
+    </select>
 
     <label for="scrTimeout">Screen off after (seconds, 0 = never)</label>
     <input type="number" id="scrTimeout" min="0" max="3600" step="5" value="0">
@@ -139,7 +146,6 @@
     <label>Display content (OLED pages &amp; fields)</label>
     <div class="checks">
       <label><input type="checkbox" id="dcOverview" checked> Overview page</label>
-      <label><input type="checkbox" id="dcFace" checked> Mascot face</label>
       <label><input type="checkbox" id="dcTrend" checked> Trend page</label>
       <label><input type="checkbox" id="dcRolling" checked> 5-hour window</label>
       <label><input type="checkbox" id="dcWeekly" checked> Weekly</label>
@@ -154,9 +160,10 @@
       Supports OpenCode Go subscriptions (usage meters) and the official DeepSeek API (account balance),
       up to 6 accounts. With multiple accounts the OLED switches page every rotation interval; short-press
       BOOT to switch manually (auto rotation pauses and resumes 30 seconds after the last press).<br>
-      Changes apply immediately without a restart. After a period without button presses the OLED switches to a
-      standby clock (time + most critical account), then turns off after the screen-off timeout; press BOOT to
-      wake. Need to change WiFi? Hold BOOT for 3 seconds to enter WiFi setup (hotspot OpenCode-Mon / password 12345678).
+      Changes apply immediately without a restart. After the standby timeout the OLED enters standby: clock only
+      (time + most critical account), mascot face only, or both rotating every rotation interval; after the
+      screen-off timeout the panel turns off — press BOOT to wake. Need to change WiFi? Hold BOOT for 3 seconds to
+      enter WiFi setup (hotspot OpenCode-Mon / password 12345678).
     </div>
   </form>
 
@@ -258,12 +265,12 @@ function applyStatus(s) {
     $('scrContrast').value = sc.contrast || 207;
     $('scrContrastVal').textContent = $('scrContrast').value;
     $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
+    $('standbyMode').value = sc.standby || 'both';
     $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
     $('tzOffset').value = sc.tz === undefined ? 8 : sc.tz;
     const dp = s.display || {};
     const cb = (id, v, def) => { $(id).checked = (v === undefined) ? def : !!v; };
     cb('dcOverview', dp.overview, true);
-    cb('dcFace', dp.face, true);
     cb('dcTrend', dp.trend, true);
     cb('dcRolling', dp.rolling, true);
     cb('dcWeekly', dp.weekly, true);
@@ -358,12 +365,12 @@ $('cfg').addEventListener('submit', async (e) => {
     screen: {
       contrast: Number($('scrContrast').value) || 207,
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
+      standby: $('standbyMode').value,
       off: Math.max(0, Number($('scrTimeout').value) || 0),
       tz: Number($('tzOffset').value) || 0,
     },
     display: {
       overview: $('dcOverview').checked,
-      face: $('dcFace').checked,
       trend: $('dcTrend').checked,
       rolling: $('dcRolling').checked,
       weekly: $('dcWeekly').checked,

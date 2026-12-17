@@ -268,8 +268,8 @@ static void portal_run(void)
 // Minimum history span (seconds) before a depletion prediction is shown.
 #define TREND_MIN_SPAN_SEC 60
 
-typedef enum { PAGE_SUMMARY = 0, PAGE_FACE, PAGE_USAGE, PAGE_TREND } page_kind_t;
-typedef enum { DISP_PAGE = 0, DISP_CLOCK, DISP_OFF } disp_mode_t;
+typedef enum { PAGE_SUMMARY = 0, PAGE_USAGE, PAGE_TREND } page_kind_t;
+typedef enum { DISP_PAGE = 0, DISP_STANDBY, DISP_OFF } disp_mode_t;
 
 static history_t s_hist[MAX_ACCOUNTS];
 
@@ -279,7 +279,6 @@ static uint8_t total_pages(uint8_t count, uint8_t flags)
     uint8_t per = (uint8_t)(1 + ((flags & DISP_FLAG_TREND) ? 1 : 0));
     uint8_t p = (uint8_t)(count * per);
     if (count >= 2 && (flags & DISP_FLAG_OVERVIEW)) p++;
-    if (flags & DISP_FLAG_FACE) p++;
     return p;
 }
 
@@ -293,22 +292,15 @@ static void resolve_page(uint8_t p, uint8_t count, uint8_t flags, page_kind_t *k
         }
         p--;
     }
-    if (flags & DISP_FLAG_FACE) {
-        if (p == 0) {
-            *kind = PAGE_FACE;
-            *acc = 0;
-            return;
-        }
-        p--;
-    }
     uint8_t per = (uint8_t)(1 + ((flags & DISP_FLAG_TREND) ? 1 : 0));
     *acc = (uint8_t)(p / per);
     *kind = (per == 2 && (p % 2) == 1) ? PAGE_TREND : PAGE_USAGE;
 }
 
 // Mascot mood from the worst account state.
-static uint8_t compute_face_mood(const settings_t *cfg, const account_result_t *results)
+static uint8_t compute_face_mood(const settings_t *cfg, const account_result_t *results, bool net)
 {
+    if (!net) return FACE_SLEEPY;
     bool any_valid = false;
     bool any_err = false;
     int worst = 0;  // 0 ok, 1 warn, 2 bad
@@ -526,8 +518,6 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
     if (animate) display_alt_begin();
     if (kind == PAGE_SUMMARY) {
         ui_summary_screen(lang, cfg, results, page, tp);
-    } else if (kind == PAGE_FACE) {
-        face_render(now_ms(), compute_face_mood(cfg, results));
     } else {
         const account_t *acc = &cfg->accounts[ai];
         const account_result_t *r = &results[ai];
@@ -583,6 +573,8 @@ static void monitor_loop(void)
     bool auto_paused = false;      // paused by a manual BOOT page switch
     uint32_t last_manual = 0;
     disp_mode_t disp = DISP_PAGE;
+    uint8_t standby_item = 0;      // 0 = clock, 1 = mascot face
+    uint32_t last_standby_rotate = 0;
     uint8_t applied_contrast = cfg.screen_contrast;
     settings_t prev;
     memset(&prev, 0, sizeof(prev));
@@ -685,13 +677,13 @@ static void monitor_loop(void)
             net_state = true;
         }
 
-        // Idle handling: standby clock, then screen off.
+        // Idle handling: standby (clock / mascot face / both rotating), then screen off.
         uint32_t idle = now - last_input;
         disp_mode_t want = DISP_PAGE;
         if (cfg.screen_timeout_sec > 0 && idle >= (uint32_t)cfg.screen_timeout_sec * 1000UL) {
             want = DISP_OFF;
         } else if (cfg.clock_timeout_sec > 0 && idle >= (uint32_t)cfg.clock_timeout_sec * 1000UL) {
-            want = DISP_CLOCK;
+            want = DISP_STANDBY;
         }
         if (want != disp) {
             if (disp == DISP_OFF && want != DISP_OFF) display_set_power(true);
@@ -699,8 +691,21 @@ static void monitor_loop(void)
             if (want == DISP_PAGE) {
                 last_rotate = now;
                 animate_next = false;
+            } else if (want == DISP_STANDBY) {
+                standby_item = (cfg.standby_mode == STANDBY_FACE) ? 1 : 0;
+                last_standby_rotate = now;
+                animate_next = false;
             }
             disp = want;
+            last_render = 0;
+        }
+
+        // Standby item rotation (clock <-> mascot face) when mode is BOTH.
+        if (disp == DISP_STANDBY && cfg.standby_mode == STANDBY_BOTH &&
+            (uint32_t)(now - last_standby_rotate) >= (uint32_t)cfg.rotate_sec * 1000) {
+            last_standby_rotate = now;
+            standby_item ^= 1;
+            animate_next = true;
             last_render = 0;
         }
 
@@ -770,24 +775,29 @@ static void monitor_loop(void)
             }
         }
 
-        if (disp == DISP_CLOCK) {
-            if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
-                char summary[32];
-                build_clock_summary(&cfg, results, net, summary, sizeof(summary));
-                ui_clock_screen(cfg.tz_offset, summary);
+        if (disp == DISP_STANDBY) {
+            bool show_face;
+            if (cfg.standby_mode == STANDBY_FACE) show_face = true;
+            else if (cfg.standby_mode == STANDBY_CLOCK) show_face = false;
+            else show_face = (standby_item == 1);
+
+            uint32_t period = show_face ? 80 : 1000;
+            if (last_render == 0 || (uint32_t)(now - last_render) >= period) {
+                if (animate_next) display_alt_begin();
+                if (show_face) {
+                    face_render(now_ms(), compute_face_mood(&cfg, results, net));
+                } else {
+                    char summary[32];
+                    build_clock_summary(&cfg, results, net, summary, sizeof(summary));
+                    ui_clock_screen(cfg.tz_offset, summary);
+                }
+                if (animate_next) display_alt_slide(6, 18);
+                animate_next = false;
                 last_render = now_ms();
                 if (last_render == 0) last_render = 1;
             }
         } else if (disp == DISP_PAGE) {
-            // The mascot page animates at ~12 fps; other pages refresh once per second.
-            uint32_t period = 1000;
-            if (count > 0 && net) {
-                page_kind_t pk;
-                uint8_t pai;
-                resolve_page(page, count, cfg.display_flags, &pk, &pai);
-                if (pk == PAGE_FACE) period = 80;
-            }
-            if (last_render == 0 || (uint32_t)(now - last_render) >= period) {
+            if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
                 render_page(lang, &cfg, results, page, net, animate_next);
                 animate_next = false;
                 last_render = now_ms();

@@ -281,6 +281,10 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON *scr = cJSON_AddObjectToObject(root, "screen");
     cJSON_AddNumberToObject(scr, "contrast", cfg.screen_contrast);
     cJSON_AddNumberToObject(scr, "clock", cfg.clock_timeout_sec);
+    const char *stby = "clock";
+    if (cfg.standby_mode == STANDBY_FACE) stby = "face";
+    else if (cfg.standby_mode == STANDBY_BOTH) stby = "both";
+    cJSON_AddStringToObject(scr, "standby", stby);
     cJSON_AddNumberToObject(scr, "off", cfg.screen_timeout_sec);
     cJSON_AddNumberToObject(scr, "tz", cfg.tz_offset);
 
@@ -291,7 +295,6 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(disp, "weekly", (cfg.display_flags & DISP_FLAG_WEEKLY) != 0);
     cJSON_AddBoolToObject(disp, "monthly", (cfg.display_flags & DISP_FLAG_MONTHLY) != 0);
     cJSON_AddBoolToObject(disp, "ds_breakdown", (cfg.display_flags & DISP_FLAG_DS_BREAK) != 0);
-    cJSON_AddBoolToObject(disp, "face", (cfg.display_flags & DISP_FLAG_FACE) != 0);
 
     cJSON *arr = cJSON_AddArrayToObject(root, "accounts");
     for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
@@ -565,7 +568,6 @@ static esp_err_t save_handler(httpd_req_t *req)
                     { "weekly", DISP_FLAG_WEEKLY },
                     { "monthly", DISP_FLAG_MONTHLY },
                     { "ds_breakdown", DISP_FLAG_DS_BREAK },
-                    { "face", DISP_FLAG_FACE },
                 };
                 for (size_t k = 0; k < sizeof(kDispMap) / sizeof(kDispMap[0]); k++) {
                     const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jdisp, kDispMap[k].key);
@@ -592,6 +594,11 @@ static esp_err_t save_handler(httpd_req_t *req)
                     if (v < 0) v = 0;
                     if (v > 3600) v = 3600;
                     cfg.clock_timeout_sec = (uint16_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "standby")) && cJSON_IsString(js)) {
+                    if (strcmp(js->valuestring, "face") == 0) cfg.standby_mode = STANDBY_FACE;
+                    else if (strcmp(js->valuestring, "both") == 0) cfg.standby_mode = STANDBY_BOTH;
+                    else cfg.standby_mode = STANDBY_CLOCK;
                 }
                 if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "off")) && cJSON_IsNumber(js)) {
                     int v = js->valueint;
