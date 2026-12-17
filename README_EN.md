@@ -69,8 +69,8 @@ Pinout (same wiring as the Arduino robot-eyes board):
     - **Clock only**: date + weekday, a 24px `HH:MM` time, a divider and a one-line summary of the most critical
       account (`GO MAIN 78%`, `DEEPSEEK 110.00`, `NO WIFI`, `NO DATA`); timezone configurable (UTC -12..14, default +8);
     - **Mascot face only**: a full-screen 128×64 Mochi-style animated face (own renderer, no RoboEyes library) at
-      ~12 fps, 6 moods mapped from the current state plus lively random variations:
-      - `happy` (all good): blinking, wandering pupils, random `^_^` eyes / wink / open-mouth bounce / star eyes + blush;
+      ~12 fps, 6 moods mapped from the current state plus lively random variations (cat mouth, tongue out, heart/star eyes, blush, floating hearts & stars, steam puffs, tears, question mark, sleep bubble…):
+      - `happy` (all good): blinking, wandering pupils, random `^_^` eyes / wink + cat mouth / open-mouth bounce + sparkles / heart eyes + floating hearts / star eyes / tongue out, plus an occasional **racing pose** (goggles, speed lines, chequered flag, bouncing “GO!”);
       - `curious/idle` (no data): wandering pupils, occasional small "o" mouth;
       - `worried` (≥ 75% or balance ≤ 10, or some account error): worried brows, frown, dripping sweat drop, shiver;
       - `stressed` (≥ 90% / rate-limited / balance unavailable): angry brows, squinting or `><` eyes, shaking;

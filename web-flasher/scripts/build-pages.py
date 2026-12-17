@@ -394,7 +394,7 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.1.0</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.2.0</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -542,7 +542,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.1.0",
+                "softwareVersion": "1.2.0",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -725,7 +725,7 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.1.0</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.2.0</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -874,7 +874,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.1.0",
+                "softwareVersion": "1.2.0",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,

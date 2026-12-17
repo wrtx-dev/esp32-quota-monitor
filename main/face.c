@@ -2,6 +2,8 @@
 #include "display.h"
 #include "config.h"
 
+#include <string.h>
+
 // ---------------------------------------------------------------------------
 // Small 1bpp drawing helpers
 // ---------------------------------------------------------------------------
@@ -50,10 +52,11 @@ static void fill_circle(int cx, int cy, int r, bool on)
 
 static void draw_ring(int cx, int cy, int r, int t, bool on)
 {
+    int ri = r - t;
+    if (ri < 0) ri = 0;
     for (int j = -r; j <= r; j++) {
         for (int i = -r; i <= r; i++) {
             int d2 = i * i + j * j;
-            int ri = r - t;
             if (d2 <= r * r && d2 >= ri * ri) display_pixel(cx + i, cy + j, on);
         }
     }
@@ -109,16 +112,50 @@ static void draw_star(int cx, int cy, int r)
     draw_thick_line(cx - r / 2, cy + r / 2, cx + r / 2, cy - r / 2, 2);
 }
 
+static void draw_mini_star(int cx, int cy)
+{
+    display_fill_rect(cx - 1, cy - 1, 3, 3, true);
+    display_pixel(cx - 2, cy, true);
+    display_pixel(cx + 2, cy, true);
+    display_pixel(cx, cy - 2, true);
+    display_pixel(cx, cy + 2, true);
+}
+
+static void draw_sparkle(int x, int y)
+{
+    display_pixel(x, y, true);
+    display_pixel(x - 1, y, true);
+    display_pixel(x + 1, y, true);
+    display_pixel(x, y - 1, true);
+    display_pixel(x, y + 1, true);
+}
+
+static void fill_heart(int cx, int cy, int r)
+{
+    if (r < 3) r = 3;
+    int lr = (r * 55) / 100;
+    fill_circle(cx - r / 2, cy - r / 4, lr, true);
+    fill_circle(cx + r / 2, cy - r / 4, lr, true);
+    int top = cy - r / 6;
+    int bot = cy + r;
+    int half = (r * 9) / 10;
+    for (int y = top; y <= bot; y++) {
+        int w = half * (bot - y) / (bot - top);
+        display_fill_rect(cx - w, y, w * 2 + 1, 1, true);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Face parts
 // ---------------------------------------------------------------------------
 
 typedef enum {
     EYE_OPEN = 0,
-    EYE_HAPPY,   // ∩ arc
+    EYE_HAPPY,   // ∩ arc (smiling eye)
     EYE_CLOSED,  // blink line
     EYE_SLEEP,   // ∪ arc
     EYE_STAR,    // sparkle
+    EYE_HEART,   // heart eyes
     EYE_GT,      // >
     EYE_LT,      // <
 } eye_t;
@@ -132,6 +169,9 @@ typedef enum {
     MOUTH_FLAT,
     MOUTH_O,
     MOUTH_WAVY,
+    MOUTH_CAT,    // ω cat mouth
+    MOUTH_TONGUE, // smile with tongue out
+    MOUTH_GRIN,   // wide open grinning mouth with teeth line
 } mouth_t;
 
 static void draw_eye(int cx, int cy, int w, int h, eye_t style, int pdx, int pdy, int open_pct)
@@ -148,6 +188,9 @@ static void draw_eye(int cx, int cy, int w, int h, eye_t style, int pdx, int pdy
         return;
     case EYE_STAR:
         draw_star(cx, cy, w / 2);
+        return;
+    case EYE_HEART:
+        fill_heart(cx, cy + 1, w / 2 - 3);
         return;
     case EYE_GT:
         draw_thick_line(cx - w / 4, cy - h / 3, cx + w / 4, cy, 3);
@@ -226,6 +269,19 @@ static void draw_mouth(int cx, int cy, mouth_t m, int amp)
         }
         break;
     }
+    case MOUTH_CAT:
+        draw_arc(cx - 6, cy - 1, 6, 2, false);
+        draw_arc(cx + 6, cy - 1, 6, 2, false);
+        break;
+    case MOUTH_TONGUE:
+        draw_arc(cx, cy - 2, amp, 3, false);
+        fill_semicircle(cx + 2, cy + 2, 5, true);
+        for (int j = 3; j <= 6; j++) display_pixel(cx + 2, cy + j, false);
+        break;
+    case MOUTH_GRIN:
+        fill_semicircle(cx, cy - 3, amp, true);
+        for (int i = -amp + 2; i <= amp - 2; i++) display_pixel(cx + i, cy - 1, false);
+        break;
     default:
         break;
     }
@@ -252,6 +308,10 @@ static void draw_blush(int cx, int cy, bool flip)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Ambient effects
+// ---------------------------------------------------------------------------
+
 static void draw_sweat(uint32_t t)
 {
     uint32_t phase = t % 1400;
@@ -261,6 +321,16 @@ static void draw_sweat(uint32_t t)
     display_pixel(x, y - 3, true);
     display_fill_rect(x - 1, y - 2, 3, 2, true);
     fill_circle(x, y + 1, 2, true);
+}
+
+static void draw_tear(uint32_t t)
+{
+    uint32_t phase = t % 1700;
+    if (phase > 1000) return;
+    int y = 44 + (int)(phase * 12 / 1000);
+    int x = 44;
+    fill_circle(x, y, 2, true);
+    display_pixel(x, y + 3, true);
 }
 
 static void draw_zzz(uint32_t t)
@@ -274,142 +344,431 @@ static void draw_zzz(uint32_t t)
     }
 }
 
+static void draw_bubble(uint32_t t)
+{
+    uint32_t phase = t % 2600;
+    if (phase > 1700) return;
+    int prog = (int)(phase * 10 / 1700);
+    int r = 2 + prog * 2 / 3;
+    int x = 110 + prog / 3;
+    int y = 50 - prog * 2;
+    if (x + r > OLED_WIDTH - 2) x = OLED_WIDTH - 2 - r;
+    if (y - r < 2) y = 2 + r;
+    draw_ring(x, y, r, 1, true);
+    display_pixel(x - r / 2, y - r / 2, true);
+}
+
+static void draw_hearts(uint32_t t)
+{
+    for (int k = 0; k < 2; k++) {
+        uint32_t phase = (t + k * 750) % 1700;
+        if (phase > 1300) continue;
+        int prog = (int)(phase * 10 / 1300);
+        int x = 18 + k * 84 + (k ? -1 : 1) * (prog / 3);
+        int y = 36 - prog * 3;
+        if (y < 4) continue;
+        fill_heart(x, y, 4);
+    }
+}
+
+static void draw_orbiting_stars(uint32_t t)
+{
+    static const int8_t dx[8] = { -46, -33, 0, 33, 46, 33, 0, -33 };
+    static const int8_t dy[8] = { -2, 2, 4, 2, -2, -4, -5, -4 };
+    int idx = (int)((t / 170) % 8);
+    int i2 = (idx + 4) % 8;
+    draw_mini_star(64 + dx[idx], 8 + dy[idx]);
+    draw_mini_star(64 + dx[i2], 8 + dy[i2]);
+}
+
+static void draw_steam(uint32_t t)
+{
+    for (int k = 0; k < 2; k++) {
+        uint32_t phase = (t + k * 520) % 1100;
+        if (phase > 900) continue;
+        int prog = (int)(phase * 8 / 900);
+        int x = 26 + k * 76 + ((prog & 1) ? 1 : -1) * (prog / 2);
+        int y = 16 - prog * 2;
+        if (y < 3) continue;
+        int r = 4 - prog / 3;
+        if (r < 1) r = 1;
+        draw_ring(x, y, r, 1, true);
+    }
+}
+
+static void draw_sparkles(uint32_t t)
+{
+    static const uint8_t pts[6][2] = {
+        { 16, 14 }, { 110, 18 }, { 20, 52 }, { 108, 50 }, { 64, 4 }, { 12, 32 },
+    };
+    for (int i = 0; i < 6; i++) {
+        uint32_t phase = (t + (uint32_t)i * 233) % 900;
+        if (phase > 600) continue;
+        draw_sparkle(pts[i][0], pts[i][1]);
+    }
+}
+
+static void draw_question(uint32_t t)
+{
+    uint32_t phase = t % 2400;
+    if (phase > 1700) return;
+    int bob = ((t / 300) & 1) ? 0 : -2;
+    display_text_ascii(102, 5 + bob, "?", 1);
+}
+
+// Cool racing goggles: two big white lenses joined by a bridge, with dark
+// diagonal shine slashes (replaces the normal eyes during the racing pose).
+static void draw_visor(int ox, int oy, uint32_t t)
+{
+    int lx = 26 + ox, rx = 68 + ox, y = 16 + oy;
+    fill_round_rect(lx, y, 34, 27, 9, true);
+    fill_round_rect(rx, y, 34, 27, 9, true);
+    display_fill_rect(60 + ox, y + 7, 8, 5, true);
+    // dark diagonal shine slashes on both lenses
+    int shift = (int)((t / 70) % 6);
+    for (int j = 0; j < 20; j++) {
+        int x1 = lx + 7 + (j * 8) / 20 + shift;
+        display_fill_rect(x1, y + 4 + j, 2, 1, false);
+        int x2 = rx + 7 + (j * 8) / 20 + shift;
+        display_fill_rect(x2, y + 4 + j, 2, 1, false);
+    }
+    // small glint on the right lens
+    display_fill_rect(rx + 23, y + 4, 3, 3, true);
+}
+
+static void draw_speed_lines(uint32_t t)
+{
+    // streaks racing past the face: left side lower, right side upper
+    for (int k = 0; k < 4; k++) {
+        int phase = (int)((t / 40 + (uint32_t)k * 13) % 30);
+        int len = 9 + (k & 1) * 6;
+        // right side (upper half), moving right/outwards
+        int xr = 104 + phase;
+        if (xr < 124) display_fill_rect(xr, 10 + k * 13, len, 2, true);
+        // left side (lower half), moving left/outwards
+        int xl = 24 - phase;
+        if (xl + len > 0) display_fill_rect(xl, 34 + k * 8, len, 2, true);
+    }
+}
+
+static void draw_racing_flag(uint32_t t)
+{
+    int bx = 8, by = 3;
+    display_fill_rect(bx, by, 2, 20, true);  // pole
+    int wave = ((t / 120) & 1) ? 1 : 0;
+    for (int gy = 0; gy < 3; gy++) {
+        for (int gx = 0; gx < 4; gx++) {
+            if (((gx + gy) & 1) == 0) {
+                int shift = (gy == 0) ? wave : 0;
+                display_fill_rect(bx + 3 + gx * 4 + shift, by + gy * 4, 4, 4, true);
+            }
+        }
+    }
+}
+
+static void draw_go_text(uint32_t t)
+{
+    int bob = ((t / 120) & 1) ? -1 : 0;
+    display_text_ascii(100, 52 + bob, "GO!", 1);
+}
+
 // ---------------------------------------------------------------------------
 // Frame renderer
 // ---------------------------------------------------------------------------
+
+typedef struct {
+    int ox, oy;
+    eye_t left, right;
+    bool left_special, right_special;  // exempt from blink override
+    int open_pct;
+    mouth_t mouth;
+    int mouth_amp;
+    int brow;        // 0 none, 1 angry, 2 worried
+    bool blush;
+    bool sweat;
+    bool tears;
+    bool zzz;
+    bool bubble;
+    bool hearts;
+    bool stars;
+    bool steam;
+    bool sparkles;
+    bool question;
+    bool visor;        // racing goggles instead of eyes
+    bool speed_lines;
+    bool race_flag;
+    bool go_text;
+} face_cfg_t;
 
 void face_render(uint32_t t_ms, uint8_t mood)
 {
     display_clear();
 
-    int ox = 0, oy = 0;
-    eye_t left = EYE_OPEN, right = EYE_OPEN;
-    int open_pct = 100;
-    mouth_t mouth = MOUTH_SMILE;
-    int mouth_amp = 8;
-    int brow = 0;
-    bool blush = false, sweat = false, zzz = false;
-    bool left_special = false, right_special = false;
+    face_cfg_t f;
+    memset(&f, 0, sizeof(f));
+    f.left = f.right = EYE_OPEN;
+    f.open_pct = 100;
+    f.mouth = MOUTH_SMILE;
+    f.mouth_amp = 8;
 
-    // Blink: every ~2.4s for ~130ms at a pseudo-random offset within the period.
-    uint32_t blink_period = 2400;
+    // Blink every ~2.3s (pseudo-random offset), sometimes a quick double blink.
+    const uint32_t blink_period = 2300;
     uint32_t bp = t_ms / blink_period;
-    uint32_t boff = hash32(bp * 3 + 1) % 800;
+    uint32_t boff = hash32(bp * 3 + 1) % 900;
     uint32_t bphase = t_ms % blink_period;
-    bool blinking = (bphase >= boff) && (bphase < boff + 130);
+    bool blinking = (bphase >= boff) && (bphase < boff + 120);
+    if (((hash32(bp * 5 + 7) & 3) == 0) && bphase >= boff + 260 && bphase < boff + 360) {
+        blinking = true;
+    }
 
-    // Pupil saccades every ~1.4s.
-    uint32_t sacc = t_ms / 1400;
+    // Pupil saccades every ~1.15s.
+    uint32_t sacc = t_ms / 1150;
     uint32_t hs = hash32(sacc * 7 + 5);
-    int pdx = ((int)(hs % 3) - 1) * 5;
+    int pdx = ((int)(hs % 5) - 2) * 3;
     int pdy = ((int)((hs >> 4) % 3) - 1) * 2;
 
-    // Lively variations: every 3.6s a 1.2s "pose".
-    uint32_t vperiod = 3600;
+    // Lively variations: every 2.6s a 1.0s "pose" chosen pseudo-randomly.
+    const uint32_t vperiod = 2600;
     uint32_t vslot = t_ms / vperiod;
     uint32_t vphase = t_ms % vperiod;
-    uint32_t vsel = hash32(vslot * 11 + 9) % 4;
-    bool variant = vphase < 1200;
+    uint32_t vsel = hash32(vslot * 13 + 3) % 6;
+    bool variant = (vphase < 1000);
+    // Rare "racing" pose in the happy mood (~1/6 of 2.6s slots, lasts ~1.2s).
+    bool racing = (mood == FACE_HAPPY) && (vphase < 1200) &&
+                  ((hash32(vslot * 29 + 11) % 6) == 0);
+
+    if (racing) {
+        f.visor = true;
+        f.mouth = MOUTH_GRIN;
+        f.mouth_amp = 8;
+        f.speed_lines = true;
+        f.race_flag = true;
+        f.go_text = true;
+        f.ox = ((t_ms / 55) & 1) ? 1 : -1;
+        f.oy = ((t_ms / 110) & 1) ? -1 : 0;
+        f.blush = true;
+        variant = false;  // skip the normal happy poses
+        goto draw_frame;
+    }
 
     switch (mood) {
     case FACE_HAPPY:
-        mouth = MOUTH_SMILE;
-        blush = true;
+        f.mouth = MOUTH_SMILE;
+        f.mouth_amp = 8;
+        f.blush = true;
         if (variant) {
-            if (vsel == 0) {
-                left = right = EYE_HAPPY;
-                left_special = right_special = true;
-                mouth = MOUTH_BIG;
-                mouth_amp = 10;
-            } else if (vsel == 1) {
-                left = EYE_HAPPY;
-                left_special = true;
-                mouth = MOUTH_SMILE;
-            } else if (vsel == 2) {
-                mouth = MOUTH_OPEN;
-                mouth_amp = 6;
-                oy = ((vphase / 150) & 1) ? -2 : 0;
-            } else {
-                left = right = EYE_STAR;
-                left_special = right_special = true;
-                mouth = MOUTH_BIG;
-                mouth_amp = 10;
+            switch (vsel) {
+            case 0:
+                f.left = f.right = EYE_HAPPY;
+                f.left_special = f.right_special = true;
+                f.mouth = MOUTH_BIG;
+                f.mouth_amp = 10;
+                break;
+            case 1:
+                f.left = EYE_HAPPY;
+                f.left_special = true;
+                f.mouth = MOUTH_CAT;
+                break;
+            case 2:
+                f.mouth = MOUTH_OPEN;
+                f.mouth_amp = 6;
+                f.oy = ((vphase / 140) & 1) ? -2 : 0;
+                f.sparkles = true;
+                break;
+            case 3:
+                f.left = f.right = EYE_HEART;
+                f.left_special = f.right_special = true;
+                f.mouth = MOUTH_BIG;
+                f.mouth_amp = 9;
+                f.hearts = true;
+                break;
+            case 4:
+                f.left = f.right = EYE_STAR;
+                f.left_special = f.right_special = true;
+                f.mouth = MOUTH_SMILE;
+                f.mouth_amp = 9;
+                f.hearts = true;
+                f.sparkles = true;
+                break;
+            default:
+                f.mouth = MOUTH_TONGUE;
+                f.mouth_amp = 7;
+                f.oy = ((vphase / 200) & 1) ? -1 : 0;
+                break;
             }
         }
         break;
     case FACE_IDLE:
-        mouth = MOUTH_SMILE;
-        mouth_amp = 6;
+        f.mouth = MOUTH_SMILE;
+        f.mouth_amp = 6;
         if (variant) {
-            if (vsel == 0) pdx = -6;
-            else if (vsel == 1) pdx = 6;
-            else if (vsel == 2) { mouth = MOUTH_O; mouth_amp = 4; }
+            switch (vsel) {
+            case 0:
+                pdx = -6;
+                pdy = -2;
+                f.question = true;
+                break;
+            case 1:
+                pdx = 6;
+                pdy = 0;
+                break;
+            case 2:
+                f.left = EYE_HAPPY;
+                f.left_special = true;
+                break;
+            case 3:
+                f.mouth = MOUTH_CAT;
+                break;
+            case 4:
+                f.mouth = MOUTH_TONGUE;
+                break;
+            default:
+                f.mouth = MOUTH_O;
+                f.mouth_amp = 4;
+                f.open_pct = 92;
+                break;
+            }
         }
         break;
     case FACE_WORRIED:
-        mouth = MOUTH_FROWN;
-        mouth_amp = 7;
-        brow = 2;
-        sweat = true;
-        open_pct = 82;
+        f.mouth = MOUTH_FROWN;
+        f.mouth_amp = 7;
+        f.brow = 2;
+        f.sweat = true;
+        f.open_pct = 82;
         if (variant) {
-            ox = ((vphase / 120) & 1) ? 1 : -1;
-            open_pct = 68;
-            mouth = MOUTH_O;
-            mouth_amp = 4;
+            switch (vsel) {
+            case 0:
+                f.ox = ((vphase / 110) & 1) ? 1 : -1;
+                f.open_pct = 68;
+                f.mouth = MOUTH_O;
+                f.mouth_amp = 4;
+                break;
+            case 1:
+                f.open_pct = 62;
+                f.tears = true;
+                f.mouth_amp = 6;
+                break;
+            case 2:
+                f.mouth = MOUTH_WAVY;
+                f.mouth_amp = 6;
+                break;
+            default:
+                pdy = 3;
+                f.mouth_amp = 8;
+                break;
+            }
         }
         break;
     case FACE_STRESSED:
-        mouth = MOUTH_FROWN;
-        mouth_amp = 9;
-        brow = 1;
-        open_pct = 55;
-        ox = ((t_ms / 90) & 1) ? 1 : -1;
+        f.mouth = MOUTH_FROWN;
+        f.mouth_amp = 9;
+        f.brow = 1;
+        f.open_pct = 55;
+        f.ox = ((t_ms / 80) & 1) ? 1 : -1;
         if (variant) {
-            left = EYE_GT;
-            right = EYE_LT;
-            left_special = right_special = true;
-            mouth = MOUTH_OPEN;
-            mouth_amp = 5;
+            switch (vsel) {
+            case 0:
+                f.left = EYE_GT;
+                f.right = EYE_LT;
+                f.left_special = f.right_special = true;
+                f.mouth = MOUTH_OPEN;
+                f.mouth_amp = 5;
+                f.steam = true;
+                break;
+            case 1:
+                f.left = EYE_GT;
+                f.right = EYE_LT;
+                f.left_special = f.right_special = true;
+                f.mouth = MOUTH_WAVY;
+                f.mouth_amp = 7;
+                f.steam = true;
+                f.ox = ((vphase / 60) & 1) ? 2 : -2;
+                break;
+            case 2:
+                f.open_pct = 42;
+                f.mouth_amp = 10;
+                f.steam = true;
+                break;
+            default:
+                f.steam = true;
+                break;
+            }
         }
         break;
     case FACE_DIZZY:
-        left = EYE_GT;
-        right = EYE_LT;
-        left_special = right_special = true;
-        mouth = MOUTH_WAVY;
-        mouth_amp = 8;
-        ox = (int)((t_ms / 160) % 4) - 2;
+        f.left = EYE_GT;
+        f.right = EYE_LT;
+        f.left_special = f.right_special = true;
+        f.mouth = MOUTH_WAVY;
+        f.mouth_amp = 8;
+        f.ox = (int)((t_ms / 150) % 5) - 2;
+        f.stars = true;
+        if (variant) {
+            if (vsel < 2) {
+                f.mouth = MOUTH_TONGUE;
+                f.mouth_amp = 7;
+                f.ox = (int)((t_ms / 90) % 7) - 3;
+            } else {
+                f.mouth = MOUTH_OPEN;
+                f.mouth_amp = 5;
+            }
+        }
         break;
     case FACE_SLEEPY:
     default:
-        left = right = EYE_SLEEP;
-        left_special = right_special = true;
-        mouth = MOUTH_FLAT;
-        mouth_amp = 5;
-        zzz = true;
-        oy = ((t_ms / 1200) & 1) ? 1 : 0;
+        f.left = f.right = EYE_SLEEP;
+        f.left_special = f.right_special = true;
+        f.mouth = MOUTH_FLAT;
+        f.mouth_amp = 5;
+        f.zzz = true;
+        f.bubble = true;
+        f.oy = ((t_ms / 1300) & 1) ? 1 : 0;
+        if (variant && vsel == 0) {
+            f.left = EYE_OPEN;
+            f.left_special = false;
+            f.open_pct = 45;
+            f.bubble = false;
+        }
         break;
     }
 
-    if (blinking) {
-        if (!left_special) left = EYE_CLOSED;
-        if (!right_special) right = EYE_CLOSED;
+draw_frame:
+    if (blinking && !f.visor) {
+        if (!f.left_special && f.left == EYE_OPEN) f.left = EYE_CLOSED;
+        if (!f.right_special && f.right == EYE_OPEN) f.right = EYE_CLOSED;
     }
 
-    draw_brows(brow, ox, oy);
+    draw_brows(f.brow, f.ox, f.oy);
 
-    int cy = 30 + oy;
-    draw_eye(44 + ox, cy, 30, 32, left, pdx, pdy, open_pct);
-    draw_eye(84 + ox, cy, 30, 32, right, pdx, pdy, open_pct);
-
-    if (blush) {
-        draw_blush(20 + ox, 47 + oy, false);
-        draw_blush(99 + ox, 47 + oy, true);
+    int cy = 30 + f.oy;
+    if (f.visor) {
+        draw_visor(f.ox, f.oy, t_ms);
+    } else {
+        draw_eye(44 + f.ox, cy, 30, 32, f.left, pdx, pdy, f.open_pct);
+        draw_eye(84 + f.ox, cy, 30, 32, f.right, pdx, pdy, f.open_pct);
     }
-    draw_mouth(64 + ox, 52 + oy, mouth, mouth_amp);
-    if (sweat) draw_sweat(t_ms);
-    if (zzz) draw_zzz(t_ms);
+
+    if (f.blush) {
+        draw_blush(20 + f.ox, 47 + f.oy, false);
+        draw_blush(99 + f.ox, 47 + f.oy, true);
+    }
+    if (f.mouth != MOUTH_NONE) {
+        draw_mouth(64 + f.ox, 52 + f.oy, f.mouth, f.mouth_amp);
+    }
+
+    if (f.speed_lines) draw_speed_lines(t_ms);
+    if (f.race_flag) draw_racing_flag(t_ms);
+    if (f.go_text) draw_go_text(t_ms);
+    if (f.sparkles) draw_sparkles(t_ms);
+    if (f.hearts) draw_hearts(t_ms);
+    if (f.stars) draw_orbiting_stars(t_ms);
+    if (f.steam) draw_steam(t_ms);
+    if (f.sweat) draw_sweat(t_ms);
+    if (f.tears) draw_tear(t_ms);
+    if (f.question) draw_question(t_ms);
+    if (f.zzz) draw_zzz(t_ms);
+    if (f.bubble) draw_bubble(t_ms);
 
     display_flush();
 }
