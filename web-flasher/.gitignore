@@ -1,0 +1,23 @@
+# dependencies & local build state
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# real local configuration (tracked templates: wrangler.toml.example, site.config.example.json)
+/wrangler.toml
+/site.config.json
+NOTES.local.md
+
+# generated pages (scripts/build-pages.py) — contain the real site origin
+/public/index.html
+/public/faq/
+/public/en/
+/public/admin/
+/public/sitemap.xml
+/public/robots.txt
+
+# generated firmware artifacts (scripts/sync-firmware.sh)
+/public/firmware/*.bin
+/public/firmware/manifest.json

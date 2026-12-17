@@ -1,0 +1,30 @@
+{
+  "name": "c3-flasher",
+  "version": "1.0.0",
+  "description": "Cloudflare Workers site for an ESP32-C3 online firmware flasher with D1 visit/flash logs and an admin backend",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "db:create": "wrangler d1 create c3-flasher",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "fw:sync": "./scripts/sync-firmware.sh",
+    "pages": "python3 scripts/build-pages.py"
+  },
+  "keywords": [
+    "esp32",
+    "esp32-c3",
+    "web-serial",
+    "cloudflare-workers",
+    "firmware-flasher"
+  ],
+  "author": "wrx-dev",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "esptool-js": "^0.7.1",
+    "wrangler": "^4.175.0"
+  },
+  "private": true
+}
