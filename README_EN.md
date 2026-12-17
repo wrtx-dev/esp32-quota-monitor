@@ -69,7 +69,7 @@ Pinout (same wiring as the Arduino robot-eyes board):
     - **Clock only**: date + weekday, a 24px `HH:MM` time, a divider and a one-line summary of the most critical
       account (`GO MAIN 78%`, `DEEPSEEK 110.00`, `NO WIFI`, `NO DATA`); timezone configurable (UTC -12..14, default +8);
     - **Mascot face only**: a full-screen 128×64 Mochi-style animated face (own renderer, no RoboEyes library) at
-      ~12 fps, 6 moods mapped from the current state plus lively random variations (cat mouth, tongue out, heart/star eyes, blush, floating hearts & stars, steam puffs, tears, question mark, sleep bubble…):
+      ~12 fps with 7 expressions (including standalone rotating “racing”) plus lively random variations (cat mouth, tongue out, heart/star eyes, blush, floating hearts & stars, steam puffs, tears, question mark, sleep bubble…). Entering standby picks an initial expression from the device state; when several are enabled the face cycles through them every rotation interval (happy → racing → curious → worried → stressed → dizzy → sleepy):
       - `happy` (all good): blinking, wandering pupils, random `^_^` eyes / wink + cat mouth / open-mouth bounce + sparkles / heart eyes + floating hearts / star eyes / tongue out, plus an occasional **racing pose** (goggles, speed lines, chequered flag, bouncing “GO!”);
       - `curious/idle` (no data): wandering pupils, occasional small "o" mouth;
       - `worried` (≥ 75% or balance ≤ 10, or some account error): worried brows, frown, dripping sweat drop, shiver;
@@ -110,19 +110,20 @@ Pinout (same wiring as the Arduino robot-eyes board):
     - screen: OLED I2C address and SDA/SCL pins (defaults 0x3C/GPIO4/GPIO5, restart required after change),
       contrast (20–255), standby after (0–3600 s), standby display (clock / mascot face / rotate both),
       screen-off timeout (0–3600 s), timezone (UTC -12..14)
-    - **Standby expressions (multi-select + rotation)**: happy / curious-idle / worried / stressed / dizzy /
-      sleepy / racing can each be toggled; in standby the face cycles through the enabled expressions every
-      rotation interval (order: happy → racing → curious → worried → stressed → dizzy → sleepy; current state
-      picks the initial expression; a single enabled expression stays fixed). Racing rotates as a standalone
-      expression and also appears as an occasional easter egg inside the happy mood; at least one must stay
-      enabled (configurable on the LAN page and while flashing)
+    - **Standby expressions (multi-select + rotation)**: happy / racing / curious-idle / worried / stressed / dizzy /
+      sleepy can each be toggled; in standby the face cycles through the enabled expressions every rotation
+      interval (order: happy → racing → curious → worried → stressed → dizzy → sleepy; current state picks the
+      initial expression; a single enabled expression stays fixed). Racing rotates as a standalone expression and
+      also appears as an occasional easter egg inside the happy mood; at least one must stay enabled (configurable
+      on the LAN page and while flashing)
     - display content: overview / trend page / OpenCode 5-hour, weekly, monthly rows /
       DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
-- **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED and
-  screen settings (stored in plain text — do not use on shared devices). A legacy single-key config is migrated into the first
-  OpenCode account automatically.
+- **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED,
+  OLED address/pins, screen & display content, standby expressions, etc. (stored in plain text — do not use on
+  shared devices). A legacy single-key config is migrated into the first OpenCode account automatically. See the
+  configuration reference below for all options, defaults and how they apply.
 
 ## Build and flash
 
@@ -163,6 +164,31 @@ full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
    changes use the slide animation). Short-press BOOT to switch pages manually (auto rotation pauses and resumes
    30 s after the last press); hold BOOT for 3 s to re-enter WiFi setup. After 30 s without input the OLED enters
    standby display (clock / mascot face / both rotating, selectable on the web page); press BOOT to wake.
+
+## Configuration reference
+
+All settings are stored in the device NVS (plain text — do not use on shared devices). Apart from WiFi, everything can be changed both on the device LAN web page and — for a fresh flash — through the web flasher's “Provision settings while flashing” form (`provision` partition, imported into NVS on first boot and erased afterwards; empty/unchecked fields use defaults or keep current settings). The setup hotspot page only configures WiFi.
+
+| Setting | Default / range | LAN web page | Flash-time provisioning |
+| --- | --- | --- | --- |
+| WiFi SSID / password | none (empty → setup hotspot) | setup page only | ✅ |
+| Accounts (OpenCode Go / DeepSeek balance, up to 6) | none | ✅ (blank key keeps existing) | ✅ |
+| UI language | Chinese (`zh` / `en`) | ✅ | ✅ |
+| Data refresh interval | 60 s (15–3600) | ✅ | ✅ |
+| OLED rotation interval | 10 s (5–120) | ✅ | ✅ |
+| OLED I2C address | `0x3C` (`0x08–0x77`) | ✅ (auto restart) | ✅ |
+| OLED SDA / SCL pins | GPIO4 / GPIO5 (GPIO0–10 or GPIO20–21, SDA≠SCL; VCC=3V3, GND=GND fixed) | ✅ (auto restart) | ✅ |
+| Screen contrast | 207 (20–255) | ✅ | ✅ |
+| Standby after (idle) | 30 s (0 = disable, max 3600) | ✅ | ✅ |
+| Standby display | rotate clock & face (`clock` / `face` / `both`) | ✅ | ✅ |
+| Screen off after | 0 (0 = never, max 3600) | ✅ | ✅ |
+| Clock timezone | +8 (-12..+14) | ✅ | ✅ |
+| Standby expressions (multi-select, ≥ 1) | all 7 enabled: happy / racing / curious-idle / worried / stressed / dizzy / sleepy | ✅ | ✅ |
+| Display content (OLED pages & fields) | all enabled: overview / trend / OpenCode 5h·weekly·monthly / DeepSeek granted-topup split (keep ≥ 1 OpenCode window) | ✅ | ✅ |
+| Onboard LED mode | status indicator (off / steady red / steady green / multi-colour blink) | ✅ | ✅ |
+| Onboard LED brightness | 50% (5–100, applies to solid/rainbow) | ✅ | ✅ |
+
+Notes: LAN page changes apply immediately (OLED address/pin changes reboot the device). Flash-time settings are written to the `provision` partition, imported into NVS on first boot and the partition is erased. A legacy single API key is migrated into the first OpenCode account automatically.
 
 ## Project layout
 
@@ -222,6 +248,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "rotate": 10,
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
+  "oled": { "addr": 60, "sda": 4, "scl": 5 },
+  "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
   "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
@@ -236,6 +264,10 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 is kept (the page never receives plaintext keys). When `old` is `null`, `key` is required, otherwise the entry is
 ignored. Up to 6 accounts; names keep printable ASCII characters only.
 `led.mode` is one of `status` / `off` / `red` / `green` / `rainbow`; `brightness` is 5–100.
+`oled`: `addr` is the 7-bit I2C address (0x08–0x77, default 60 = 0x3C), `sda`/`scl` are GPIO pins
+(GPIO0–10 or GPIO20–21, defaults 4/5, SDA≠SCL; invalid values are ignored).
+`face`: seven booleans (`idle/happy/worried/stressed/dizzy/sleepy/racing`), at least one required; `racing` is
+both a standalone rotating expression and an occasional easter egg inside the happy mood.
 `screen`: `contrast` 20–255, `clock` is the standby timeout in seconds (0–3600, 0 disables standby), `standby` is
 `clock` / `face` / `both`, `off` is the screen-off timeout (0–3600 s, 0 = never), `tz` is the UTC offset hours (-12..14).
 `display`: boolean switches for OLED pages and fields; if `rolling/weekly/monthly` are all false, `rolling` is forced on.
@@ -247,8 +279,10 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.0",
   "led": { "mode": "red", "brightness": 50 },
+  "oled": { "addr": 60, "sda": 4, "scl": 5 },
+  "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
   "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },

@@ -61,7 +61,7 @@
     - **仅时钟**：日期 + 星期（英文缩写）、24px 大字 `HH:MM`、分隔线与一行最紧张账号摘要
       （如 `GO MAIN 78%` / `DEEPSEEK 110.00` / `NO WIFI` / `NO DATA`），时区可配（UTC -12..14，默认 +8）；
     - **仅表情**：全屏 128×64 Mochi 风格吉祥物表情（自有渲染器，不使用 RoboEyes），约 12fps 实时动画，
-      按状态自动切换 6 种情绪并叠加随机动作（猫嘴 ω、吐舌、心形眼、星星眼、腮红、漂浮爱心/星星、蒸汽、泪滴、问号、睡眠泡泡等）：
+      共 7 种表情（含可独立轮播的「飙车」）并叠加随机动作（猫嘴 ω、吐舌、心形眼、星星眼、腮红、漂浮爱心/星星、蒸汽、泪滴、问号、睡眠泡泡等）；进入待机先按状态选初始表情，多选时每「轮换间隔」在已启用表情间轮换（开心 → 飙车 → 好奇 → 担心 → 紧张 → 晕头转向 → 睡着）：
       - `开心`（全部正常）：眨眼、瞳孔游走，随机 `^_^` 笑眼 / 单眼 wink + 猫嘴 / 张嘴弹跳 + 星星闪光 / 爱心眼 + 漂浮爱心 / 星星眼 / 吐舌，偶尔触发**飙车表情（墨镜护目镜 + 速度线 + 格子旗 + GO! 抖动）**；
       - `好奇/平静`（无数据）：瞳孔左顾右盼、偶尔小圆嘴；
       - `担心`（≥75% 或余额 ≤10；或个别账号出错）：八字眉 + 撇嘴 + 下滑汗珠、偶尔发抖；
@@ -95,15 +95,15 @@
     - 板载 LED：模式（状态指示 / 关闭 / 红色常亮 / 绿色常亮 / 多色闪烁）、亮度
     - 屏幕：OLED I2C 地址与 SDA/SCL 引脚（默认 0x3C/GPIO4/GPIO5，修改后自动重启）、对比度（20–255）、
       待机时间（0–3600 秒）、待机显示（仅时钟 / 仅表情 / 时钟与表情轮播）、息屏超时（0–3600 秒）、时区（UTC -12..14）
-    - **待机表情（可多选 + 轮换）**：开心 / 好奇平静 / 担心 / 紧张 / 晕头转向 / 睡着 / 飙车逐个开关；
+    - **待机表情（可多选 + 轮换）**：开心 / 飙车 / 好奇平静 / 担心 / 紧张 / 晕头转向 / 睡着逐个开关；
       待机显示表情时每「轮换间隔」按 开心 → 飙车 → 好奇 → 担心 → 紧张 → 晕头转向 → 睡着 的顺序在已启用表情间循环
-      （进入待机先按设备状态选初始表情，仅启用一种则固定）；飙车既是可轮播的独立表情，也会在开心表情中作为彩蛋
+      （进入待机先按设备状态选初始表情，仅启用一种则固定）；飙车既是可轮换的独立表情，也会在开心表情中作为彩蛋
       偶尔出现；至少保留一种（设备网页与烧录配置均可设置）
     - 显示内容：汇总页 / 趋势页 / OpenCode 的 5 小时、每周、每月行 / DeepSeek 赠金充值明细（复选框，
       至少保留一个 OpenCode 窗口行）
     - 保存后**无需重启**：写入 NVS 后主循环立刻按新配置重新抓取全部账号并刷新 OLED
-- **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言、LED、屏幕参数（明文存储，请勿用于共享设备）。
-  旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。
+- **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言、LED、OLED 地址/引脚、屏幕与显示内容、待机表情等（明文存储，请勿用于共享设备）。
+  旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。完整可配置项、默认值与生效方式见下方「可配置项一览」。
 
 ## 编译与烧录
 
@@ -138,6 +138,31 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 5. 设备立即抓取全部账号并进入轮换显示（第 1 页为汇总页，之后每个账号依次为用量页与趋势页；
    每页顶部显示账号名与页码，切页带滑动动画）；短按 BOOT 手动翻页（手动翻页后暂停自动轮播，30 秒无按键后
    自动恢复），长按 BOOT 3 秒重新配网。无按键 30 秒进入待机显示（时钟 / 表情 / 两者轮播，网页可选），按 BOOT 唤醒。
+
+## 可配置项一览
+
+所有配置都保存在设备 NVS（明文，请勿用于共享设备）。除 WiFi 外的项目既可在设备局域网网页修改，也可在网页在线烧录时通过「烧录时写入配置」一并写入（`provision` 分区，首启导入后擦除；烧录时留空 / 不勾选则使用默认值或设备当前设置）；配网热点页面只配置 WiFi。
+
+| 配置项 | 默认值 / 范围 | 设备网页 | 烧录时写入 |
+| --- | --- | --- | --- |
+| WiFi SSID / 密码 | 无（为空则进入配网热点） | 仅配网页 | ✅ |
+| 账号（OpenCode Go / DeepSeek 余额，最多 6 个） | 无 | ✅（Key 留空保持不变） | ✅ |
+| 界面语言 | 中文（`zh` / `en`） | ✅ | ✅ |
+| 数据刷新间隔 | 60 秒（15–3600） | ✅ | ✅ |
+| OLED 轮换间隔 | 10 秒（5–120） | ✅ | ✅ |
+| OLED I2C 地址 | `0x3C`（`0x08–0x77`） | ✅（修改后自动重启） | ✅ |
+| OLED SDA / SCL 引脚 | GPIO4 / GPIO5（可用 GPIO0–10、GPIO20–21，SDA≠SCL；VCC=3V3、GND=GND 无需配置） | ✅（修改后自动重启） | ✅ |
+| 屏幕对比度 | 207（20–255） | ✅ | ✅ |
+| 待机时间（进入待机） | 30 秒（0 = 关闭待机，最大 3600） | ✅ | ✅ |
+| 待机显示 | 时钟与表情轮播（`clock` / `face` / `both`） | ✅ | ✅ |
+| 息屏时间 | 0（0 = 不熄屏，最大 3600） | ✅ | ✅ |
+| 时区（待机时钟） | +8（-12..+14） | ✅ | ✅ |
+| 待机表情（可多选，至少 1 种） | 7 种全开：开心 / 飙车 / 好奇平静 / 担心 / 紧张 / 晕头转向 / 睡着 | ✅ | ✅ |
+| 显示内容（OLED 页面与字段） | 全开：汇总页 / 趋势页 / OpenCode 5 小时·每周·每月 / DeepSeek 赠金充值明细（至少保留 1 个 OpenCode 窗口） | ✅ | ✅ |
+| 板载 LED 模式 | 状态指示（关闭 / 红色常亮 / 绿色常亮 / 多色闪烁） | ✅ | ✅ |
+| 板载 LED 亮度 | 50%（5–100，作用于单色/多色闪烁） | ✅ | ✅ |
+
+说明：设备网页保存后立即生效（OLED 地址 / 引脚变更会自动重启设备）；烧录时写入的配置随固件写入 `provision` 分区，首次启动导入 NVS 并擦除分区。旧固件遗留的单个 API Key 会自动迁移为第一个 OpenCode 账号。
 
 ## 目录结构
 
@@ -193,6 +218,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "rotate": 10,
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
+  "oled": { "addr": 60, "sda": 4, "scl": 5 },
+  "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
   "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
@@ -206,6 +233,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 `old` 为原配置中的账号下标：当 `key` 为空且 `old` 有效时沿用原有 Key（页面编辑时不会回传明文 Key）；
 `old` 为 `null` 时必须提供 `key`，否则该条被忽略。最多 6 个账号，名称仅保留可打印 ASCII。
 `led.mode` 取值 `status` / `off` / `red` / `green` / `rainbow`，`brightness` 为 5–100。
+`oled`：`addr` 为 7 位 I2C 地址（0x08–0x77，默认 60=0x3C），`sda`/`scl` 为引脚（GPIO0–10、GPIO20–21，默认 4/5，SDA≠SCL；非法值被忽略）。
+`face`：7 个布尔开关（`idle/happy/worried/stressed/dizzy/sleepy/racing`），至少需开启一个；`racing` 既是独立可轮换表情，也是开心情绪中的彩蛋。
 `screen`：`contrast` 20–255，`clock` 为待机时间（0–3600 秒，0 = 关闭待机），`standby` 为待机显示
 （`clock` / `face` / `both`），`off` 为息屏时间（0–3600 秒，0 = 不熄屏），`tz` 为 UTC 偏移小时（-12..14）。
 `display`：各布尔开关控制 OLED 页面与字段；若 `rolling/weekly/monthly` 全为 false，会自动强制开启 `rolling`。
@@ -216,8 +245,10 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.0",
   "led": { "mode": "red", "brightness": 50 },
+  "oled": { "addr": 60, "sda": 4, "scl": 5 },
+  "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
   "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
