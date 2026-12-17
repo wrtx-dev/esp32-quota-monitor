@@ -1,0 +1,30 @@
+# Copy to wrangler.toml and fill in your own values:
+#   cp wrangler.toml.example wrangler.toml
+# wrangler.toml is git-ignored so real domains / D1 ids stay out of the repo.
+name = "c3-flasher"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+
+# Set to true if you want a *.workers.dev preview URL in addition to the custom domain
+workers_dev = false
+
+# Custom domain route — replace with your own domain (zone must be in your Cloudflare account)
+routes = [
+  { pattern = "example.com", custom_domain = true },
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "c3-flasher"
+# Replace with the id printed by: npx wrangler d1 create c3-flasher
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Optional secret (recommended): npx wrangler secret put IP_SALT
+# Used to salt the visitor IP hash; a default salt is used when unset.
