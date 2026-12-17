@@ -500,7 +500,7 @@ typedef struct {
     bool go_text;
 } face_cfg_t;
 
-void face_render(uint32_t t_ms, uint8_t mood)
+void face_render(uint32_t t_ms, uint8_t mood, bool allow_racing)
 {
     display_clear();
 
@@ -534,7 +534,7 @@ void face_render(uint32_t t_ms, uint8_t mood)
     uint32_t vsel = hash32(vslot * 13 + 3) % 6;
     bool variant = (vphase < 1000);
     // Rare "racing" pose in the happy mood (~1/6 of 2.6s slots, lasts ~1.2s).
-    bool racing = (mood == FACE_HAPPY) && (vphase < 1200) &&
+    bool racing = allow_racing && (mood == FACE_HAPPY) && (vphase < 1200) &&
                   ((hash32(vslot * 29 + 11) % 6) == 0);
 
     if (racing) {

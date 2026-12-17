@@ -161,6 +161,18 @@
       <label><input type="checkbox" id="dcDsb" checked> Granted/top-up split</label>
     </div>
 
+    <label>Standby expressions (multi-select, mascot face only)</label>
+    <div class="checks">
+      <label><input type="checkbox" id="fcHappy" checked> Happy</label>
+      <label><input type="checkbox" id="fcIdle" checked> Curious / idle</label>
+      <label><input type="checkbox" id="fcWorried" checked> Worried</label>
+      <label><input type="checkbox" id="fcStressed" checked> Stressed</label>
+      <label><input type="checkbox" id="fcDizzy" checked> Dizzy</label>
+      <label><input type="checkbox" id="fcSleepy" checked> Sleepy</label>
+      <label><input type="checkbox" id="fcRacing" checked> Racing pose (occasional in happy)</label>
+    </div>
+    <div class="hint">Disabled expressions fall back to the closest enabled one; keep at least one. Visible when standby display is “Mascot face” or rotates the face.</div>
+
     <button type="submit" id="saveBtn">Save &amp; apply now</button>
     <div class="msg" id="msg"></div>
 
@@ -288,6 +300,14 @@ function applyStatus(s) {
     cb('dcWeekly', dp.weekly, true);
     cb('dcMonthly', dp.monthly, true);
     cb('dcDsb', dp.ds_breakdown, true);
+    const fp = s.face || {};
+    cb('fcHappy', fp.happy, true);
+    cb('fcIdle', fp.idle, true);
+    cb('fcWorried', fp.worried, true);
+    cb('fcStressed', fp.stressed, true);
+    cb('fcDizzy', fp.dizzy, true);
+    cb('fcSleepy', fp.sleepy, true);
+    cb('fcRacing', fp.racing, true);
     accts = accounts.map((a, i) => ({ type: a.type, name: a.name, key_hint: a.key_hint, old: i }));
     if (accts.length === 0) accts.push({ type: 'opencode', name: '', key_hint: '', old: null });
     renderEditor();
@@ -377,8 +397,17 @@ $('cfg').addEventListener('submit', async (e) => {
   if (!pinOk(oledSda) || !pinOk(oledScl) || oledSda === oledScl) {
     msg.className = 'msg err'; msg.textContent = 'Invalid OLED pins: use GPIO0–10 or GPIO20–21, and SDA ≠ SCL'; return;
   }
+  const face = {
+    idle: $('fcIdle').checked, happy: $('fcHappy').checked, worried: $('fcWorried').checked,
+    stressed: $('fcStressed').checked, dizzy: $('fcDizzy').checked, sleepy: $('fcSleepy').checked,
+    racing: $('fcRacing').checked,
+  };
+  if (!(face.idle || face.happy || face.worried || face.stressed || face.dizzy || face.sleepy)) {
+    msg.className = 'msg err'; msg.textContent = 'Keep at least one standby expression enabled'; return;
+  }
   const payload = {
     oled: { addr: oledAddr, sda: oledSda, scl: oledScl },
+    face: face,
     refresh: Number($('refresh').value) || 60,
     rotate: Number($('rotate').value) || 10,
     lang: $('langSel').value,

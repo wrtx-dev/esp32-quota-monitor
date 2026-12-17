@@ -435,6 +435,27 @@ static void led_update(const settings_t *cfg, const account_result_t *results, b
     }
 }
 
+// Picks the mood to display: if the wanted mood is disabled in face_mask, fall
+// back to the closest enabled mood so the mascot always has something to show.
+static uint8_t pick_face_mood(uint8_t wanted, uint8_t mask)
+{
+    if (wanted > FACE_SLEEPY) wanted = FACE_HAPPY;
+    if (mask & (1u << wanted)) return wanted;
+    static const uint8_t fallback[6][5] = {
+        { FACE_HAPPY, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },     // from IDLE
+        { FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },      // from HAPPY
+        { FACE_HAPPY, FACE_IDLE, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },        // from WORRIED
+        { FACE_WORRIED, FACE_HAPPY, FACE_IDLE, FACE_DIZZY, FACE_SLEEPY },         // from STRESSED
+        { FACE_WORRIED, FACE_HAPPY, FACE_IDLE, FACE_STRESSED, FACE_SLEEPY },      // from DIZZY
+        { FACE_IDLE, FACE_HAPPY, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY },       // from SLEEPY
+    };
+    for (int i = 0; i < 5; i++) {
+        uint8_t m = fallback[wanted][i];
+        if (mask & (1u << m)) return m;
+    }
+    return wanted;
+}
+
 // One-line summary for the standby clock: the most critical account.
 static void build_clock_summary(const settings_t *cfg, const account_result_t *results,
                                 bool net, char *out, size_t n)
@@ -795,7 +816,9 @@ static void monitor_loop(void)
             if (last_render == 0 || (uint32_t)(now - last_render) >= period) {
                 if (animate_next) display_alt_begin();
                 if (show_face) {
-                    face_render(now_ms(), compute_face_mood(&cfg, results, net));
+                    uint8_t wanted = compute_face_mood(&cfg, results, net);
+                    uint8_t mood = pick_face_mood(wanted, cfg.face_mask);
+                    face_render(now_ms(), mood, (cfg.face_mask & FACE_MASK_RACING) != 0);
                 } else {
                     char summary[32];
                     build_clock_summary(&cfg, results, net, summary, sizeof(summary));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
 
 // Expressive mascot face moods (own renderer, no external eye library).
 typedef enum {
@@ -14,4 +15,5 @@ typedef enum {
 
 // Renders one animation frame into the framebuffer and flushes it.
 // t_ms drives all procedural animation; call every ~80ms.
-void face_render(uint32_t t_ms, uint8_t mood);
+// allow_racing enables the occasional "racing" pose inside the happy mood.
+void face_render(uint32_t t_ms, uint8_t mood, bool allow_racing);

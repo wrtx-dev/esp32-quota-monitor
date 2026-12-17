@@ -45,6 +45,7 @@ static void load_locked(void)
     s_settings.oled_sda = PIN_I2C_SDA;
     s_settings.oled_scl = PIN_I2C_SCL;
     s_settings.display_flags = DISP_FLAG_DEFAULT;
+    s_settings.face_mask = FACE_MASK_DEFAULT;
 
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
@@ -109,6 +110,10 @@ static void load_locked(void)
         s_settings.oled_sda = osda;
         s_settings.oled_scl = oscl;
     }
+    if (nvs_get_u8(h, "face", &u8) == ESP_OK) {
+        uint8_t mask = (uint8_t)(u8 & (FACE_MASK_MOODS | FACE_MASK_RACING));
+        if (mask & FACE_MASK_MOODS) s_settings.face_mask = mask;
+    }
     if (nvs_get_u8(h, "disp", &u8) == ESP_OK) {
         s_settings.display_flags = (uint8_t)(u8 & DISP_FLAG_ALL);
         if (!(s_settings.display_flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
@@ -166,6 +171,7 @@ static bool save_locked(void)
     nvs_set_u16(h, "scr_to", s_settings.screen_timeout_sec);
     nvs_set_i8(h, "tz", s_settings.tz_offset);
     nvs_set_u8(h, "disp", s_settings.display_flags);
+    nvs_set_u8(h, "face", s_settings.face_mask);
     nvs_set_u8(h, "oled_a", s_settings.oled_addr);
     nvs_set_i8(h, "oled_s", s_settings.oled_sda);
     nvs_set_i8(h, "oled_c", s_settings.oled_scl);

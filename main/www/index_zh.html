@@ -161,6 +161,18 @@
       <label><input type="checkbox" id="dcDsb" checked> 赠金/充值明细</label>
     </div>
 
+    <label>待机表情（可多选，仅影响待机表情页）</label>
+    <div class="checks">
+      <label><input type="checkbox" id="fcHappy" checked> 开心</label>
+      <label><input type="checkbox" id="fcIdle" checked> 好奇 / 平静</label>
+      <label><input type="checkbox" id="fcWorried" checked> 担心</label>
+      <label><input type="checkbox" id="fcStressed" checked> 紧张</label>
+      <label><input type="checkbox" id="fcDizzy" checked> 晕头转向</label>
+      <label><input type="checkbox" id="fcSleepy" checked> 睡着</label>
+      <label><input type="checkbox" id="fcRacing" checked> 飙车彩蛋（开心时偶尔出现）</label>
+    </div>
+    <div class="hint">未选中的表情在对应状态下会用最接近的已启用表情替代；至少保留一种；「待机显示」需选择「仅表情」或轮播才会看到。</div>
+
     <button type="submit" id="saveBtn">保存并立即生效</button>
     <div class="msg" id="msg"></div>
 
@@ -287,6 +299,14 @@ function applyStatus(s) {
     cb('dcWeekly', dp.weekly, true);
     cb('dcMonthly', dp.monthly, true);
     cb('dcDsb', dp.ds_breakdown, true);
+    const fp = s.face || {};
+    cb('fcHappy', fp.happy, true);
+    cb('fcIdle', fp.idle, true);
+    cb('fcWorried', fp.worried, true);
+    cb('fcStressed', fp.stressed, true);
+    cb('fcDizzy', fp.dizzy, true);
+    cb('fcSleepy', fp.sleepy, true);
+    cb('fcRacing', fp.racing, true);
     accts = accounts.map((a, i) => ({ type: a.type, name: a.name, key_hint: a.key_hint, old: i }));
     if (accts.length === 0) accts.push({ type: 'opencode', name: '', key_hint: '', old: null });
     renderEditor();
@@ -377,8 +397,17 @@ $('cfg').addEventListener('submit', async (e) => {
   if (!pinOk(oledSda) || !pinOk(oledScl) || oledSda === oledScl) {
     msg.className = 'msg err'; msg.textContent = 'OLED 引脚无效：可用 GPIO0–10、GPIO20–21，且 SDA 与 SCL 不能相同'; return;
   }
+  const face = {
+    idle: $('fcIdle').checked, happy: $('fcHappy').checked, worried: $('fcWorried').checked,
+    stressed: $('fcStressed').checked, dizzy: $('fcDizzy').checked, sleepy: $('fcSleepy').checked,
+    racing: $('fcRacing').checked,
+  };
+  if (!(face.idle || face.happy || face.worried || face.stressed || face.dizzy || face.sleepy)) {
+    msg.className = 'msg err'; msg.textContent = '待机表情至少选择一种'; return;
+  }
   const payload = {
     oled: { addr: oledAddr, sda: oledSda, scl: oledScl },
+    face: face,
     refresh: Number($('refresh').value) || 60,
     rotate: Number($('rotate').value) || 10,
     lang: $('langSel').value,

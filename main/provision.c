@@ -147,6 +147,25 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
         }
     }
 
+    if ((j = cJSON_GetObjectItemCaseSensitive(root, "face")) && cJSON_IsObject(j)) {
+        static const struct { const char *key; uint8_t bit; } kFaceMap[] = {
+            { "idle", FACE_MASK_IDLE }, { "happy", FACE_MASK_HAPPY },
+            { "worried", FACE_MASK_WORRIED }, { "stressed", FACE_MASK_STRESSED },
+            { "dizzy", FACE_MASK_DIZZY }, { "sleepy", FACE_MASK_SLEEPY },
+            { "racing", FACE_MASK_RACING },
+        };
+        uint8_t mask = 0;
+        for (size_t k = 0; k < sizeof(kFaceMap) / sizeof(kFaceMap[0]); k++) {
+            const cJSON *jb = cJSON_GetObjectItemCaseSensitive(j, kFaceMap[k].key);
+            if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+        }
+        if (mask & FACE_MASK_MOODS) {
+            cfg->face_mask = mask;
+        } else {
+            ESP_LOGW(TAG, "ignoring face config without any enabled mood");
+        }
+    }
+
     if ((j = cJSON_GetObjectItemCaseSensitive(root, "oled")) && cJSON_IsObject(j)) {
         double a, sda, scl;
         int na = get_number(j, "addr", &a) ? (int)a : cfg->oled_addr;

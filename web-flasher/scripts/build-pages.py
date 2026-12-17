@@ -395,7 +395,7 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.3.0</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.4.0</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -405,7 +405,7 @@ ZH_HOME = dict(
         当前浏览器不支持 <strong>Web Serial</strong>。请使用最新版桌面 Chrome、Edge 或 Firefox 打开本页，或<a href="#download">下载固件</a>到本地烧录。
       </div>
 
-      <p class="hint">支持 <strong>Chrome、Edge 以及最新版 Firefox</strong>（Web Serial API，需 HTTPS；Safari 暂不支持）。请使用带数据传输功能的 USB-C 数据线。首次使用先按<a href="#wiring">接线图</a>连接 OLED 模块（板载 LED 与按键无需接线）。可在下方展开「烧录时写入配置」，预填 WiFi、账号 API Key、OLED 地址/引脚与设备设置。</p>
+      <p class="hint">支持 <strong>Chrome、Edge 以及最新版 Firefox</strong>（Web Serial API，需 HTTPS；Safari 暂不支持）。请使用带数据传输功能的 USB-C 数据线。首次使用先按<a href="#wiring">接线图</a>连接 OLED 模块（板载 LED 与按键无需接线）。可在下方展开「烧录时写入配置」，预填 WiFi、账号 API Key、OLED 地址/引脚、待机表情与设备设置。</p>
 
       <details class="cfg-details">
         <summary>烧录时写入配置（可选 · 仅在浏览器本地生成，不上传服务器）</summary>
@@ -447,6 +447,17 @@ ZH_HOME = dict(
             <label><input type="checkbox" id="cfgDispMonthly" checked> OpenCode：每月</label>
             <label><input type="checkbox" id="cfgDispDsb" checked> DeepSeek：赠金/充值明细</label>
           </div>
+          <h3>待机表情（可多选）</h3>
+          <div class="cfg-checks">
+            <label><input type="checkbox" id="cfgFaceHappy" checked> 开心</label>
+            <label><input type="checkbox" id="cfgFaceIdle" checked> 好奇 / 平静</label>
+            <label><input type="checkbox" id="cfgFaceWorried" checked> 担心</label>
+            <label><input type="checkbox" id="cfgFaceStressed" checked> 紧张</label>
+            <label><input type="checkbox" id="cfgFaceDizzy" checked> 晕头转向</label>
+            <label><input type="checkbox" id="cfgFaceSleepy" checked> 睡着</label>
+            <label><input type="checkbox" id="cfgFaceRacing" checked> 飙车彩蛋（开心时偶尔出现）</label>
+          </div>
+          <p class="hint">未选中的表情在对应状态下会用最接近的已启用表情替代，至少保留一种；修改仅影响待机表情页。</p>
           <p class="hint">以上内容只在浏览器本地打包并随固件写入设备，不会发送到本站或任何服务器。固件首次启动后导入 NVS 并擦除该分区；留空的项使用默认值或保持设备当前设置。不填任何内容也可以正常烧录（设备进入配网模式）。</p>
         </div>
       </details>
@@ -554,7 +565,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.3.0",
+                "softwareVersion": "1.4.0",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -737,7 +748,7 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.3.0</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.4.0</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -748,7 +759,7 @@ EN_HOME = dict(
         or <a href="#download">download the firmware</a> and flash it locally.
       </div>
 
-      <p class="hint">Works in <strong>Chrome, Edge and the latest Firefox</strong> (Web Serial API over HTTPS; Safari is not supported). Use a USB-C cable that supports data transfer. Wire the OLED module first using the <a href="#wiring">wiring guide</a> — the onboard LED and BOOT button need no wiring. Expand "Provision settings while flashing" below to pre-fill WiFi, account API keys, OLED address/pins and device settings.</p>
+      <p class="hint">Works in <strong>Chrome, Edge and the latest Firefox</strong> (Web Serial API over HTTPS; Safari is not supported). Use a USB-C cable that supports data transfer. Wire the OLED module first using the <a href="#wiring">wiring guide</a> — the onboard LED and BOOT button need no wiring. Expand "Provision settings while flashing" below to pre-fill WiFi, account API keys, OLED address/pins, standby expressions and device settings.</p>
 
       <details class="cfg-details">
         <summary>Provision settings while flashing (optional · generated locally, never uploaded)</summary>
@@ -790,6 +801,17 @@ EN_HOME = dict(
             <label><input type="checkbox" id="cfgDispMonthly" checked> OpenCode: monthly</label>
             <label><input type="checkbox" id="cfgDispDsb" checked> DeepSeek: granted/top-up split</label>
           </div>
+          <h3>Standby expressions (multi-select)</h3>
+          <div class="cfg-checks">
+            <label><input type="checkbox" id="cfgFaceHappy" checked> Happy</label>
+            <label><input type="checkbox" id="cfgFaceIdle" checked> Curious / idle</label>
+            <label><input type="checkbox" id="cfgFaceWorried" checked> Worried</label>
+            <label><input type="checkbox" id="cfgFaceStressed" checked> Stressed</label>
+            <label><input type="checkbox" id="cfgFaceDizzy" checked> Dizzy</label>
+            <label><input type="checkbox" id="cfgFaceSleepy" checked> Sleepy</label>
+            <label><input type="checkbox" id="cfgFaceRacing" checked> Racing pose (occasional in happy)</label>
+          </div>
+          <p class="hint">Disabled expressions fall back to the closest enabled one; keep at least one. Only affects the standby mascot face.</p>
           <p class="hint">Everything above is packed in your browser and written to the device together with the firmware — nothing is sent to this site or any server. The firmware imports it into NVS on first boot and erases the partition. Empty fields keep device defaults / current settings. You can also flash with nothing filled in (the device opens the setup hotspot).</p>
         </div>
       </details>
@@ -897,7 +919,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.3.0",
+                "softwareVersion": "1.4.0",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,

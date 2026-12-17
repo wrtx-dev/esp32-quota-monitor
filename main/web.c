@@ -293,6 +293,15 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(scr, "off", cfg.screen_timeout_sec);
     cJSON_AddNumberToObject(scr, "tz", cfg.tz_offset);
 
+    cJSON *face = cJSON_AddObjectToObject(root, "face");
+    cJSON_AddBoolToObject(face, "idle", (cfg.face_mask & FACE_MASK_IDLE) != 0);
+    cJSON_AddBoolToObject(face, "happy", (cfg.face_mask & FACE_MASK_HAPPY) != 0);
+    cJSON_AddBoolToObject(face, "worried", (cfg.face_mask & FACE_MASK_WORRIED) != 0);
+    cJSON_AddBoolToObject(face, "stressed", (cfg.face_mask & FACE_MASK_STRESSED) != 0);
+    cJSON_AddBoolToObject(face, "dizzy", (cfg.face_mask & FACE_MASK_DIZZY) != 0);
+    cJSON_AddBoolToObject(face, "sleepy", (cfg.face_mask & FACE_MASK_SLEEPY) != 0);
+    cJSON_AddBoolToObject(face, "racing", (cfg.face_mask & FACE_MASK_RACING) != 0);
+
     cJSON *disp = cJSON_AddObjectToObject(root, "display");
     cJSON_AddBoolToObject(disp, "overview", (cfg.display_flags & DISP_FLAG_OVERVIEW) != 0);
     cJSON_AddBoolToObject(disp, "trend", (cfg.display_flags & DISP_FLAG_TREND) != 0);
@@ -560,6 +569,26 @@ static esp_err_t save_handler(httpd_req_t *req)
                     if (br < 5) br = 5;
                     if (br > 100) br = 100;
                     cfg.led_brightness = (uint8_t)br;
+                }
+            }
+
+            const cJSON *jface = cJSON_GetObjectItemCaseSensitive(root, "face");
+            if (cJSON_IsObject(jface)) {
+                static const struct { const char *key; uint8_t bit; } kFaceMap[] = {
+                    { "idle", FACE_MASK_IDLE }, { "happy", FACE_MASK_HAPPY },
+                    { "worried", FACE_MASK_WORRIED }, { "stressed", FACE_MASK_STRESSED },
+                    { "dizzy", FACE_MASK_DIZZY }, { "sleepy", FACE_MASK_SLEEPY },
+                    { "racing", FACE_MASK_RACING },
+                };
+                uint8_t mask = 0;
+                for (size_t k = 0; k < sizeof(kFaceMap) / sizeof(kFaceMap[0]); k++) {
+                    const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jface, kFaceMap[k].key);
+                    if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+                }
+                if (mask & FACE_MASK_MOODS) {
+                    cfg.face_mask = mask;
+                } else {
+                    ESP_LOGW(TAG, "ignoring face config without any enabled mood");
                 }
             }
 

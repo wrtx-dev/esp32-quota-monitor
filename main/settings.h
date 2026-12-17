@@ -61,9 +61,24 @@ typedef struct {
     int8_t oled_sda;              // OLED I2C SDA GPIO (default 4)
     int8_t oled_scl;              // OLED I2C SCL GPIO (default 5)
     uint8_t display_flags;        // DISP_FLAG_* bitmask (what the OLED shows)
+    uint8_t face_mask;            // FACE_MASK_* bitmask (which standby expressions are shown)
     uint8_t account_count;
     account_t accounts[MAX_ACCOUNTS];
 } settings_t;
+
+// Standby mascot face expression picker (multi-select bitmask).
+// Bits 0..5 map to face_mood_t (IDLE/HAPPY/WORRIED/STRESSED/DIZZY/SLEEPY),
+// bit 6 toggles the occasional racing pose inside the happy mood.
+#define FACE_MASK_IDLE     (1u << 0)
+#define FACE_MASK_HAPPY    (1u << 1)
+#define FACE_MASK_WORRIED  (1u << 2)
+#define FACE_MASK_STRESSED (1u << 3)
+#define FACE_MASK_DIZZY    (1u << 4)
+#define FACE_MASK_SLEEPY   (1u << 5)
+#define FACE_MASK_RACING   (1u << 6)
+#define FACE_MASK_MOODS    (FACE_MASK_IDLE | FACE_MASK_HAPPY | FACE_MASK_WORRIED | \
+                            FACE_MASK_STRESSED | FACE_MASK_DIZZY | FACE_MASK_SLEEPY)
+#define FACE_MASK_DEFAULT  (FACE_MASK_MOODS | FACE_MASK_RACING)
 
 // OLED wiring validation helpers (VCC/GND are fixed to 3V3/GND).
 #define OLED_ADDR_MIN 0x08

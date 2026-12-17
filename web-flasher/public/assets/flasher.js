@@ -30,6 +30,7 @@ const T = {
     resetFail: '自动复位失败，请手动拔插 USB 或按一下 RESET 键。',
     dispMeterRequired: '显示内容里至少保留一个 OpenCode 窗口（5 小时 / 每周 / 每月）。',
     oledInvalid: 'OLED 参数无效：地址需在 0x08–0x77，引脚可用 GPIO0–10、GPIO20–21，且 SDA ≠ SCL。',
+    faceRequired: '待机表情至少选择一种。',
   },
   en: {
     fetch: 'Fetching firmware…',
@@ -54,6 +55,7 @@ const T = {
     resetFail: 'Automatic reset failed — unplug/replug USB or press the RESET button.',
     dispMeterRequired: 'Keep at least one OpenCode window (5-hour / weekly / monthly) enabled.',
     oledInvalid: 'Invalid OLED settings: address 0x08–0x77, pins GPIO0–10 or GPIO20–21, and SDA ≠ SCL.',
+    faceRequired: 'Keep at least one standby expression enabled.',
   },
 };
 
@@ -240,6 +242,29 @@ function collectProvisionConfig() {
     }
     cfg.oled = oled;
   }
+
+  // Standby expression picker (all enabled by default; only sent when changed).
+  const faceEls = {
+    happy: $('cfgFaceHappy'),
+    idle: $('cfgFaceIdle'),
+    worried: $('cfgFaceWorried'),
+    stressed: $('cfgFaceStressed'),
+    dizzy: $('cfgFaceDizzy'),
+    sleepy: $('cfgFaceSleepy'),
+    racing: $('cfgFaceRacing'),
+  };
+  const face = {};
+  let faceChanged = false;
+  Object.keys(faceEls).forEach(function (k) {
+    const el = faceEls[k];
+    const val = el ? !!el.checked : true;
+    face[k] = val;
+    if (!val) faceChanged = true;
+  });
+  if (!(face.happy || face.idle || face.worried || face.stressed || face.dizzy || face.sleepy)) {
+    throw new Error(t.faceRequired);
+  }
+  if (faceChanged) cfg.face = face;
 
   const displayEls = {
     overview: $('cfgDispOverview'),
