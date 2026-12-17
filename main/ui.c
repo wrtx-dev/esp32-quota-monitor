@@ -49,6 +49,9 @@ static void draw_page_header(const char *title, uint8_t index, uint8_t total)
 
     char buf[ACC_NAME_LEN + 1];
     snprintf(buf, sizeof(buf), "%s", title && title[0] ? title : "");
+    for (char *p = buf; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+    }
     int len = (int)strlen(buf);
     int avail = OLED_WIDTH - reserved;
     while (len > 0 && display_ascii_width(buf, 1) > avail) {
@@ -73,7 +76,7 @@ static void draw_title(uint8_t lang, const char *zh, const char *en, int y, cons
 void ui_message_screen(uint8_t lang, ui_msg_t msg, const char *sub)
 {
     display_clear();
-    display_text_ascii_centered(6, "OPENCODE GO", 1);
+    display_text_ascii_centered(4, "OPENCODE GO", 1);
     draw_title(lang, kTitleZh[msg], kTitleEn[msg], 22, sub);
     display_flush();
 }
@@ -85,15 +88,15 @@ void ui_portal_screen(void)
     settings_t cfg;
     settings_get(&cfg);
     if (cfg.lang == LANG_ZH) {
-        display_text_cjk_centered(14, "配置模式");
+        display_text_cjk_centered(15, "配置模式");
     } else {
-        display_text_ascii_12_centered(16, "SETUP AP");
+        display_text_ascii_12_centered(18, "SETUP AP");
     }
     display_text_ascii_centered(36, AP_SSID, 1);
     char pw[24];
     snprintf(pw, sizeof(pw), "PW %s", AP_PASS);
-    display_text_ascii_centered(46, pw, 1);
-    display_text_ascii_centered(55, "192.168.4.1", 1);
+    display_text_ascii_centered(45, pw, 1);
+    display_text_ascii_centered(54, "192.168.4.1", 1);
     display_flush();
 }
 
@@ -154,7 +157,7 @@ static void draw_meter_row(uint8_t lang, int row, int y, const usage_meter_t *m)
     int cd_w = display_ascii_width(cd, 1);
     int cd_x = pct_x - 4 - cd_w;
     if (cd_x >= label_end + 1) {
-        display_text_ascii(cd_x, y + 6, cd, 1);
+        display_text_ascii(cd_x, y + 7, cd, 1);
     }
 
     // Meter bar: 3px tall (1px outline + 1px inner fill).
@@ -195,20 +198,22 @@ static bool draw_limit_screen(uint8_t lang, const account_result_t *u)
     if (meter_maxed(&u->monthly) && u->monthly.resets_at > reset_at)
         reset_at = u->monthly.resets_at;
 
+    // Ink bounds: header occupies rows 0..6, CJK glyph ink stays in box rows
+    // 1..14, 16px digits ink 14 rows. Keep >=2px blank rows between elements.
     if (lang == LANG_ZH) {
-        display_text_cjk_centered(6, "已限流");
+        display_text_cjk_centered(10, "已限流");  // ink 11..24
     } else {
-        display_text_ascii_12_centered(8, "LIMITED");
+        display_text_ascii_12_centered(13, "LIMITED");  // ink 13..23
     }
 
     char cd[16];
     format_duration(reset_at, cd, sizeof(cd));
-    display_text_ascii_centered(26, cd, 2);
+    display_text_ascii_centered(27, cd, 2);  // ink 27..40
 
     if (lang == LANG_ZH) {
-        display_text_cjk_centered(45, "后重置");
+        display_text_cjk_centered(45, "后重置");  // ink 46..59
     } else {
-        display_text_ascii_centered(50, "TO RESET", 1);
+        display_text_ascii_centered(50, "TO RESET", 1);  // ink 50..56
     }
     return true;
 }
@@ -305,6 +310,6 @@ void ui_error_from_usage(uint8_t lang, const char *title, uint8_t index, uint8_t
 
     display_clear();
     draw_page_header(title, index, total);
-    draw_title(lang, kTitleZh[msg], kTitleEn[msg], 20, sub);
+    draw_title(lang, kTitleZh[msg], kTitleEn[msg], 22, sub);
     display_flush();
 }

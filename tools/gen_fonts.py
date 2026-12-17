@@ -72,9 +72,11 @@ def load_cjk(font_path):
             raise RuntimeError(f"empty glyph for {ch}")
         crop = img.crop(bbox)
         w, h = crop.size
-        if w > CJK_SIZE or h > CJK_SIZE:
-            # scale down to fit
-            scale = min(CJK_SIZE / float(w), CJK_SIZE / float(h))
+        # Keep at least a 1px margin on every side of the 16x16 cell so glyph
+        # ink always stays inside rows/cols 1..14 (safe bounds for layouts).
+        ink_max = CJK_SIZE - 2
+        if w > ink_max or h > ink_max:
+            scale = min(ink_max / float(w), ink_max / float(h))
             crop = crop.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
             w, h = crop.size
         cell = Image.new("L", (CJK_SIZE, CJK_SIZE), 0)
