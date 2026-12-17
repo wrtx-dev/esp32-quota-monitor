@@ -345,9 +345,10 @@ SVG = '''<svg class="wiring-svg" viewBox="0 0 1200 500" role="img" aria-labelled
   <text class="pin" x="904" y="252">板载 BOOT 按键</text>
   <text class="pin-strong" x="904" y="283">GPIO9 · 焊盘 13（已连接）</text>
 
-  <rect class="module" x="880" y="350" width="300" height="90" rx="14"/>
-  <text class="sub" x="1030" y="386" text-anchor="middle">OLED 仅 3.3V 供电 · I2C 地址 0x3C</text>
-  <text class="sub" x="1030" y="414" text-anchor="middle">接线前断电 · I2C 线 ≤ 20cm</text>
+  <rect class="module" x="880" y="340" width="300" height="112" rx="14"/>
+  <text class="sub" x="1030" y="372" text-anchor="middle">OLED 仅 3.3V · 默认地址 0x3C</text>
+  <text class="sub" x="1030" y="398" text-anchor="middle">默认 SDA=GPIO4 · SCL=GPIO5（可配置）</text>
+  <text class="sub" x="1030" y="424" text-anchor="middle">接线前断电 · I2C 线 ≤ 20cm</text>
 
   <!-- ===== wires: OLED only ===== -->
   <path class="wire w-gnd" d="M304 144 H374"/>
@@ -495,7 +496,8 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
 
     <section class="card" id="wiring">
       <h2>接线图</h2>
-      <p class="hint">按 Waveshare ESP32-C3-Zero 真实引脚顺序绘制（焊盘 1–18 从 USB-C 一端起逆时针编号）。只需外接一块 I2C OLED 模块；板载 WS2812 RGB LED（GPIO10）与 BOOT 按键（GPIO9）无需接线。默认 OLED 地址 0x3C、SDA=GPIO4、SCL=GPIO5；如改接其他引脚/地址，可在烧录配置或设备网页的 OLED 设置中修改。</p>
+      <p class="hint">按 Waveshare ESP32-C3-Zero 真实引脚顺序绘制（焊盘 1–18 从 USB-C 一端起逆时针编号）。只需外接一块 I2C OLED 模块；板载 WS2812 RGB LED（GPIO10）与 BOOT 按键（GPIO9）无需接线。</p>
+      <p class="hint"><strong>默认接法</strong>：焊盘 3（3V3）→ VCC、焊盘 2（GND）→ GND、焊盘 8（GPIO4）→ SDA、焊盘 9（GPIO5）→ SCL，OLED 地址 <code>0x3C</code>。VCC / GND 固定接 3V3 / GND，无需配置。</p>
       <figure class="wiring-figure">
         ''' + SVG + '''
       </figure>
@@ -509,18 +511,21 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
           <tbody>
             <tr><td rowspan="4">OLED SSD1306 128×64（I2C）</td><td><span class="swatch vcc"></span>VCC</td><td>3</td><td>3V3</td><td>3.3V 供电，勿接 5V</td></tr>
             <tr><td><span class="swatch gnd"></span>GND</td><td>2</td><td>GND</td><td>共地</td></tr>
-            <tr><td><span class="swatch sda"></span>SDA</td><td>8</td><td>GPIO4</td><td>I2C 数据，OLED 地址 0x3C</td></tr>
-            <tr><td><span class="swatch scl"></span>SCL</td><td>9</td><td>GPIO5</td><td>I2C 时钟，400 kHz</td></tr>
+            <tr><td><span class="swatch sda"></span>SDA</td><td>8</td><td>GPIO4（可配置）</td><td>I2C 数据，默认 OLED 地址 0x3C（可配置）</td></tr>
+            <tr><td><span class="swatch scl"></span>SCL</td><td>9</td><td>GPIO5（可配置）</td><td>I2C 时钟，400 kHz</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="hint">该板没有固定硬件 I2C 引脚，固件按上表把 GPIO4/GPIO5 用作 I2C；GPIO12~GPIO17 未引出（内置 4MB Flash）。板载 WS2812 使用 GPIO10（焊盘 14）、板载 BOOT 使用 GPIO9（焊盘 13），均已在板上连接。</p>
+      <p class="hint">表中为<strong>默认接法</strong>（焊盘编号对应默认引脚）。该板没有固定硬件 I2C 引脚，固件默认把 GPIO4/GPIO5 用作 I2C；GPIO12~GPIO17 未引出（内置 4MB Flash）。板载 WS2812 使用 GPIO10（焊盘 14）、板载 BOOT 使用 GPIO9（焊盘 13），均已在板上连接。</p>
+      <div class="notice">
+        <strong>自定义 OLED 引脚 / 地址：</strong>在「在线烧录 → 烧录时写入配置 → OLED 屏幕」或设备局域网网页的「屏幕」区修改 I2C 地址（<code>0x08–0x77</code>）与 SDA / SCL 引脚。可用引脚为 GPIO0–10、GPIO20–21（避免使用 BOOT=GPIO9 与板载 LED=GPIO10），且 SDA ≠ SCL；修改后请把模块 SDA / SCL 改接到对应 GPIO 焊盘，VCC / GND 仍接 3V3 / GND。地址需与模块实际一致（常见 0x3C，部分模块为 0x3D 或背面跳线可选）。改引脚后设备会自动重启并以新配置初始化屏幕；留空 / 不修改则使用默认 0x3C / GPIO4 / GPIO5。
+      </div>
 
       <h3>接线步骤</h3>
       <ol class="steps">
         <li><strong>断电准备</strong>接线前先断开 USB 电源，准备一块 SSD1306 128×64 I2C OLED 模块与 4 根杜邦线。</li>
-        <li><strong>连接 OLED（左侧焊盘）</strong>焊盘 3（3V3）→ VCC、焊盘 2（GND）→ GND、焊盘 8（GPIO4）→ SDA、焊盘 9（GPIO5）→ SCL，注意不要接反电源。</li>
-        <li><strong>检查后上电</strong>核对连线与 I2C 地址 0x3C，插上 USB-C 后即可<a href="#flash">在线烧录</a>；烧录完成后 OLED 显示配网信息。板载 LED 与按键无需任何接线。</li>
+        <li><strong>连接 OLED（默认接法，左侧焊盘）</strong>焊盘 3（3V3）→ VCC、焊盘 2（GND）→ GND、焊盘 8（GPIO4）→ SDA、焊盘 9（GPIO5）→ SCL，注意不要接反电源（若自定义引脚，改接所选 GPIO 对应焊盘）。</li>
+        <li><strong>检查后上电</strong>核对连线与 I2C 地址（默认 0x3C），插上 USB-C 后即可<a href="#flash">在线烧录</a>——在烧录配置的「OLED 屏幕」里可一并写入自定义地址 / SDA / SCL，留空则使用默认值。烧录完成后 OLED 显示配网信息，板载 LED 与按键无需任何接线。</li>
       </ol>
       <div class="notice warn">注意：OLED 模块只能使用 3.3V 供电；I2C 连线尽量短（≤ 20 cm）。若屏幕无显示，先检查 3V3/GND 与 SDA/SCL 是否接反或虚接；排针需自行焊接（ESP32-C3-Zero-M 为预焊排针版本）。</div>
     </section>
@@ -834,7 +839,8 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
 
     <section class="card" id="wiring">
       <h2>Wiring diagram</h2>
-      <p class="hint">Drawn with the real Waveshare ESP32-C3-Zero pin order (pads 1–18 numbered anticlockwise from the USB-C end). Only an external I2C OLED module is needed; the onboard WS2812 RGB LED (GPIO10) and BOOT button (GPIO9) need no wiring. Default OLED address 0x3C, SDA=GPIO4, SCL=GPIO5 — change them in the flash settings or the device LAN page if you wire different pins.</p>
+      <p class="hint">Drawn with the real Waveshare ESP32-C3-Zero pin order (pads 1–18 numbered anticlockwise from the USB-C end). Only an external I2C OLED module is needed; the onboard WS2812 RGB LED (GPIO10) and BOOT button (GPIO9) need no wiring.</p>
+      <p class="hint"><strong>Default wiring</strong>: pad 3 (3V3) → VCC, pad 2 (GND) → GND, pad 8 (GPIO4) → SDA, pad 9 (GPIO5) → SCL, OLED address <code>0x3C</code>. VCC / GND are fixed to 3V3 / GND — nothing to configure.</p>
       <figure class="wiring-figure">
         ''' + SVG + '''
       </figure>
@@ -848,18 +854,21 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
           <tbody>
             <tr><td rowspan="4">OLED SSD1306 128×64 (I2C)</td><td><span class="swatch vcc"></span>VCC</td><td>3</td><td>3V3</td><td>3.3V only — do not use 5V</td></tr>
             <tr><td><span class="swatch gnd"></span>GND</td><td>2</td><td>GND</td><td>Common ground</td></tr>
-            <tr><td><span class="swatch sda"></span>SDA</td><td>8</td><td>GPIO4</td><td>I2C data, OLED address 0x3C</td></tr>
-            <tr><td><span class="swatch scl"></span>SCL</td><td>9</td><td>GPIO5</td><td>I2C clock, 400 kHz</td></tr>
+            <tr><td><span class="swatch sda"></span>SDA</td><td>8</td><td>GPIO4 (configurable)</td><td>I2C data, default OLED address 0x3C (configurable)</td></tr>
+            <tr><td><span class="swatch scl"></span>SCL</td><td>9</td><td>GPIO5 (configurable)</td><td>I2C clock, 400 kHz</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="hint">The ESP32-C3-Zero has no dedicated hardware I2C pins; this firmware uses GPIO4/GPIO5 as I2C per the table above. GPIO12–GPIO17 are not broken out (stacked 4MB flash). The onboard WS2812 uses GPIO10 (pad 14) and the onboard BOOT button uses GPIO9 (pad 13) — both are already connected on the board.</p>
+      <p class="hint">The table shows the <strong>default wiring</strong> (pad numbers match the default pins). The ESP32-C3-Zero has no dedicated hardware I2C pins; the firmware uses GPIO4/GPIO5 as I2C by default. GPIO12–GPIO17 are not broken out (stacked 4MB flash). The onboard WS2812 uses GPIO10 (pad 14) and the onboard BOOT button uses GPIO9 (pad 13) — both are already connected on the board.</p>
+      <div class="notice">
+        <strong>Custom OLED pins / address:</strong> change the I2C address (<code>0x08–0x77</code>) and SDA / SCL pins under “Flash settings → OLED display” or on the device LAN page’s screen section. Usable pins are GPIO0–10 and GPIO20–21 (avoid BOOT=GPIO9 and onboard LED=GPIO10), and SDA must differ from SCL. Rewire the module’s SDA / SCL to the chosen GPIO pads; VCC / GND stay on 3V3 / GND. The address must match the module (usually 0x3C, some are 0x3D or selectable via a solder jumper). After changing pins the device restarts automatically to re-initialise the display; leaving the fields empty keeps the defaults 0x3C / GPIO4 / GPIO5.
+      </div>
 
       <h3>Wiring steps</h3>
       <ol class="steps">
         <li><strong>Power off</strong>Disconnect USB power before wiring; prepare an SSD1306 128×64 I2C OLED module and four jumper wires.</li>
-        <li><strong>Connect the OLED (left pads)</strong>Pad 3 (3V3) → VCC, pad 2 (GND) → GND, pad 8 (GPIO4) → SDA, pad 9 (GPIO5) → SCL. Double-check polarity.</li>
-        <li><strong>Check and power up</strong>Verify the wiring and I2C address 0x3C, plug in USB-C and <a href="#flash">flash online</a>; the OLED shows setup info when finished. The onboard LED and button need no wiring.</li>
+        <li><strong>Connect the OLED (default wiring, left pads)</strong>Pad 3 (3V3) → VCC, pad 2 (GND) → GND, pad 8 (GPIO4) → SDA, pad 9 (GPIO5) → SCL. Double-check polarity (for custom pins, use the corresponding GPIO pads instead).</li>
+        <li><strong>Check and power up</strong>Verify the wiring and I2C address (default 0x3C), plug in USB-C and <a href="#flash">flash online</a> — the “OLED display” section of the flash settings also writes a custom address / SDA / SCL; leave them empty for defaults. The OLED shows setup info when finished; the onboard LED and button need no wiring.</li>
       </ol>
       <div class="notice warn">Note: the OLED module is 3.3V only, and I2C wires should stay short (≤ 20 cm). If the display stays dark, re-check 3V3/GND and SDA/SCL for swapped or loose wires. Pin headers must be soldered (ESP32-C3-Zero-M comes with pre-soldered headers).</div>
     </section>
