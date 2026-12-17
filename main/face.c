@@ -533,9 +533,11 @@ void face_render(uint32_t t_ms, uint8_t mood, bool allow_racing)
     uint32_t vphase = t_ms % vperiod;
     uint32_t vsel = hash32(vslot * 13 + 3) % 6;
     bool variant = (vphase < 1000);
-    // Rare "racing" pose in the happy mood (~1/6 of 2.6s slots, lasts ~1.2s).
-    bool racing = allow_racing && (mood == FACE_HAPPY) && (vphase < 1200) &&
-                  ((hash32(vslot * 29 + 11) % 6) == 0);
+    // Racing: shown continuously when the standalone RACING expression is
+    // selected, and as a rare easter-egg pose inside the happy mood.
+    bool racing = (mood == FACE_RACING) ||
+                  (allow_racing && (mood == FACE_HAPPY) && (vphase < 1200) &&
+                   ((hash32(vslot * 29 + 11) % 6) == 0));
 
     if (racing) {
         f.visor = true;

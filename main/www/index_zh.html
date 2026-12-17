@@ -169,9 +169,9 @@
       <label><input type="checkbox" id="fcStressed" checked> 紧张</label>
       <label><input type="checkbox" id="fcDizzy" checked> 晕头转向</label>
       <label><input type="checkbox" id="fcSleepy" checked> 睡着</label>
-      <label><input type="checkbox" id="fcRacing" checked> 飙车彩蛋（开心时偶尔出现）</label>
+      <label><input type="checkbox" id="fcRacing" checked> 飙车（可轮播；开心时也会偶尔出现）</label>
     </div>
-    <div class="hint">待机显示表情时，每「轮换间隔」在已启用的表情间循环切换（进入待机时先按当前状态选择表情；仅启用一种时保持该表情）；未启用的情绪会用最接近的已启用表情替代；至少保留一种。</div>
+    <div class="hint">待机显示表情时，每「轮换间隔」在已启用的表情间循环切换（按 开心→飙车→好奇→担心→紧张→晕头转向→睡着 顺序，跳过未勾选项；进入待机先按当前状态选择初始表情；仅启用一种时保持该表情）。「飙车」既作为独立表情参与轮播，也会在开心表情中作为彩蛋偶尔出现；至少保留一种。</div>
 
     <button type="submit" id="saveBtn">保存并立即生效</button>
     <div class="msg" id="msg"></div>
@@ -402,7 +402,7 @@ $('cfg').addEventListener('submit', async (e) => {
     stressed: $('fcStressed').checked, dizzy: $('fcDizzy').checked, sleepy: $('fcSleepy').checked,
     racing: $('fcRacing').checked,
   };
-  if (!(face.idle || face.happy || face.worried || face.stressed || face.dizzy || face.sleepy)) {
+  if (!(face.idle || face.happy || face.worried || face.stressed || face.dizzy || face.sleepy || face.racing)) {
     msg.className = 'msg err'; msg.textContent = '待机表情至少选择一种'; return;
   }
   const payload = {

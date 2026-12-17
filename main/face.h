@@ -11,6 +11,7 @@ typedef enum {
     FACE_STRESSED,     // quota exhausted / error
     FACE_DIZZY,        // request errors
     FACE_SLEEPY,       // network down / nothing to show
+    FACE_RACING,       // standalone racing expression (also an easter egg in happy)
 } face_mood_t;
 
 // Renders one animation frame into the framebuffer and flushes it.

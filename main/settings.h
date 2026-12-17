@@ -67,8 +67,9 @@ typedef struct {
 } settings_t;
 
 // Standby mascot face expression picker (multi-select bitmask).
-// Bits 0..5 map to face_mood_t (IDLE/HAPPY/WORRIED/STRESSED/DIZZY/SLEEPY),
-// bit 6 toggles the occasional racing pose inside the happy mood.
+// Bits 0..6 map to face_mood_t (IDLE/HAPPY/WORRIED/STRESSED/DIZZY/SLEEPY/RACING).
+// RACING is a standalone rotating expression and also the occasional easter-egg
+// pose inside the happy mood.
 #define FACE_MASK_IDLE     (1u << 0)
 #define FACE_MASK_HAPPY    (1u << 1)
 #define FACE_MASK_WORRIED  (1u << 2)
@@ -77,8 +78,9 @@ typedef struct {
 #define FACE_MASK_SLEEPY   (1u << 5)
 #define FACE_MASK_RACING   (1u << 6)
 #define FACE_MASK_MOODS    (FACE_MASK_IDLE | FACE_MASK_HAPPY | FACE_MASK_WORRIED | \
-                            FACE_MASK_STRESSED | FACE_MASK_DIZZY | FACE_MASK_SLEEPY)
-#define FACE_MASK_DEFAULT  (FACE_MASK_MOODS | FACE_MASK_RACING)
+                            FACE_MASK_STRESSED | FACE_MASK_DIZZY | FACE_MASK_SLEEPY | \
+                            FACE_MASK_RACING)
+#define FACE_MASK_DEFAULT  FACE_MASK_MOODS
 
 // OLED wiring validation helpers (VCC/GND are fixed to 3V3/GND).
 #define OLED_ADDR_MIN 0x08

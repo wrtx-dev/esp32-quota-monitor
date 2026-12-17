@@ -111,8 +111,8 @@ static void load_locked(void)
         s_settings.oled_scl = oscl;
     }
     if (nvs_get_u8(h, "face", &u8) == ESP_OK) {
-        uint8_t mask = (uint8_t)(u8 & (FACE_MASK_MOODS | FACE_MASK_RACING));
-        if (mask & FACE_MASK_MOODS) s_settings.face_mask = mask;
+        uint8_t mask = (uint8_t)(u8 & FACE_MASK_MOODS);
+        if (mask) s_settings.face_mask = mask;
     }
     if (nvs_get_u8(h, "disp", &u8) == ESP_OK) {
         s_settings.display_flags = (uint8_t)(u8 & DISP_FLAG_ALL);

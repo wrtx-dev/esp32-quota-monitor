@@ -261,7 +261,7 @@ function collectProvisionConfig() {
     face[k] = val;
     if (!val) faceChanged = true;
   });
-  if (!(face.happy || face.idle || face.worried || face.stressed || face.dizzy || face.sleepy)) {
+  if (!(face.happy || face.idle || face.worried || face.stressed || face.dizzy || face.sleepy || face.racing)) {
     throw new Error(t.faceRequired);
   }
   if (faceChanged) cfg.face = face;

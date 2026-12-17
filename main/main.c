@@ -439,17 +439,18 @@ static void led_update(const settings_t *cfg, const account_result_t *results, b
 // back to the closest enabled mood so the mascot always has something to show.
 static uint8_t pick_face_mood(uint8_t wanted, uint8_t mask)
 {
-    if (wanted > FACE_SLEEPY) wanted = FACE_HAPPY;
+    if (wanted > FACE_RACING) wanted = FACE_HAPPY;
     if (mask & (1u << wanted)) return wanted;
-    static const uint8_t fallback[6][5] = {
-        { FACE_HAPPY, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },     // from IDLE
-        { FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },      // from HAPPY
-        { FACE_HAPPY, FACE_IDLE, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },        // from WORRIED
-        { FACE_WORRIED, FACE_HAPPY, FACE_IDLE, FACE_DIZZY, FACE_SLEEPY },         // from STRESSED
-        { FACE_WORRIED, FACE_HAPPY, FACE_IDLE, FACE_STRESSED, FACE_SLEEPY },      // from DIZZY
-        { FACE_IDLE, FACE_HAPPY, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY },       // from SLEEPY
+    static const uint8_t fallback[7][6] = {
+        { FACE_HAPPY, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY, FACE_RACING },     // from IDLE
+        { FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY, FACE_RACING },      // from HAPPY
+        { FACE_HAPPY, FACE_IDLE, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY, FACE_RACING },        // from WORRIED
+        { FACE_WORRIED, FACE_HAPPY, FACE_IDLE, FACE_DIZZY, FACE_SLEEPY, FACE_RACING },         // from STRESSED
+        { FACE_WORRIED, FACE_HAPPY, FACE_IDLE, FACE_STRESSED, FACE_SLEEPY, FACE_RACING },      // from DIZZY
+        { FACE_IDLE, FACE_HAPPY, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_RACING },       // from SLEEPY
+        { FACE_HAPPY, FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY },       // from RACING
     };
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         uint8_t m = fallback[wanted][i];
         if (mask & (1u << m)) return m;
     }
@@ -460,18 +461,18 @@ static uint8_t pick_face_mood(uint8_t wanted, uint8_t mask)
 // standby expression rotation when several expressions are enabled).
 static uint8_t next_enabled_mood(uint8_t current, uint8_t mask)
 {
-    static const uint8_t order[6] = {
-        FACE_HAPPY, FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY,
+    static const uint8_t order[7] = {
+        FACE_HAPPY, FACE_RACING, FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY,
     };
     int start = 0;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         if (order[i] == current) {
             start = i;
             break;
         }
     }
-    for (int step = 1; step <= 6; step++) {
-        uint8_t m = order[(start + step) % 6];
+    for (int step = 1; step <= 7; step++) {
+        uint8_t m = order[(start + step) % 7];
         if (mask & (1u << m)) return m;
     }
     return current;

@@ -111,10 +111,11 @@ Pinout (same wiring as the Arduino robot-eyes board):
       contrast (20–255), standby after (0–3600 s), standby display (clock / mascot face / rotate both),
       screen-off timeout (0–3600 s), timezone (UTC -12..14)
     - **Standby expressions (multi-select + rotation)**: happy / curious-idle / worried / stressed / dizzy /
-      sleepy / racing pose can each be toggled; in standby the face cycles through the enabled expressions every
-      rotation interval (current state picks the initial one; a single enabled expression stays fixed), disabled
-      moods fall back to the closest enabled one and at least one must stay enabled (configurable on the LAN page
-      and while flashing)
+      sleepy / racing can each be toggled; in standby the face cycles through the enabled expressions every
+      rotation interval (order: happy → racing → curious → worried → stressed → dizzy → sleepy; current state
+      picks the initial expression; a single enabled expression stays fixed). Racing rotates as a standalone
+      expression and also appears as an occasional easter egg inside the happy mood; at least one must stay
+      enabled (configurable on the LAN page and while flashing)
     - display content: overview / trend page / OpenCode 5-hour, weekly, monthly rows /
       DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches

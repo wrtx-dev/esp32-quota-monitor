@@ -169,9 +169,9 @@
       <label><input type="checkbox" id="fcStressed" checked> Stressed</label>
       <label><input type="checkbox" id="fcDizzy" checked> Dizzy</label>
       <label><input type="checkbox" id="fcSleepy" checked> Sleepy</label>
-      <label><input type="checkbox" id="fcRacing" checked> Racing pose (occasional in happy)</label>
+      <label><input type="checkbox" id="fcRacing" checked> Racing (rotates; also an easter egg in happy)</label>
     </div>
-    <div class="hint">In standby the face cycles through the enabled expressions every rotation interval (the current state picks the first one when entering standby; a single enabled expression stays fixed). Disabled moods fall back to the closest enabled one; keep at least one.</div>
+    <div class="hint">In standby the face cycles through the enabled expressions every rotation interval (order: happy → racing → curious → worried → stressed → dizzy → sleepy, skipping disabled ones; the current state picks the initial expression; a single enabled expression stays fixed). “Racing” rotates as a standalone expression and also appears as an occasional easter egg inside the happy mood. Keep at least one.</div>
 
     <button type="submit" id="saveBtn">Save &amp; apply now</button>
     <div class="msg" id="msg"></div>
@@ -402,7 +402,7 @@ $('cfg').addEventListener('submit', async (e) => {
     stressed: $('fcStressed').checked, dizzy: $('fcDizzy').checked, sleepy: $('fcSleepy').checked,
     racing: $('fcRacing').checked,
   };
-  if (!(face.idle || face.happy || face.worried || face.stressed || face.dizzy || face.sleepy)) {
+  if (!(face.idle || face.happy || face.worried || face.stressed || face.dizzy || face.sleepy || face.racing)) {
     msg.className = 'msg err'; msg.textContent = 'Keep at least one standby expression enabled'; return;
   }
   const payload = {
