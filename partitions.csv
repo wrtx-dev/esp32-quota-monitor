@@ -1,0 +1,8 @@
+# Custom partition table for 4MB ESP32-C3 (same layout as singleapp_large plus
+# an 8KB provisioning data partition used by the web flasher to pre-load
+# WiFi/device/account settings. The firmware imports it once and erases it.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,       data, nvs,     0x9000,   0x6000,
+phy_init,  data, phy,     0xF000,   0x1000,
+factory,   app,  factory, 0x10000,  0x177000,
+provision, data, 0x40,    0x188000, 0x2000,

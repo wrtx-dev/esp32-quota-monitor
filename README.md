@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | 简体中文
 
-> **在线烧录**：打开 **<https://c3.xwrt.dev/>** 即可用浏览器（Chrome / Edge / 最新版 Firefox，Web Serial）直接给 ESP32-C3 烧录本固件，同一页面还提供固件下载与接线图，无需安装 Python 或 esptool。
+> **在线烧录**：打开 **<https://c3.xwrt.dev/>** 即可用浏览器（Chrome / Edge / 最新版 Firefox，Web Serial）直接给 ESP32-C3 烧录本固件，同一页面还提供固件下载与接线图，无需安装 Python 或 esptool。烧录时可在页面里可选预填 WiFi、账号 API Key、语言、LED / 屏幕 / 刷新间隔等设置（仅在浏览器本地打包写入设备的 `provision` 分区，固件首次启动自动导入 NVS 并擦除），烧完即用、无需重新配网。
 
 一个基于 ESP-IDF 的小型桌面监视器：在 0.96" SSD1306 OLED 上轮询显示多个数据源：
 
@@ -103,7 +103,7 @@
 
 ## 编译与烧录
 
-**在线烧录（推荐）**：<https://c3.xwrt.dev/> —— 浏览器通过 Web Serial 直接烧录合并固件（支持 Chrome / Edge / 最新版 Firefox），也可在页面内下载 `.bin` 合并固件与查看 Waveshare ESP32-C3-Zero 接线图。
+**在线烧录（推荐）**：<https://c3.xwrt.dev/> —— 浏览器通过 Web Serial 直接烧录合并固件（支持 Chrome / Edge / 最新版 Firefox），可在「烧录时写入配置」中可选填写 WiFi、API Key 账号与设备设置（跟随固件写入 `provision` 分区，首启导入，配置不经过服务器），也可在页面内下载 `.bin` 合并固件与查看 Waveshare ESP32-C3-Zero 接线图。
 
 **本地编译烧录**：环境 ESP-IDF v5.5.x。
 
@@ -117,7 +117,7 @@ idf.py build
 idf.py -p /dev/cu.usbmodem* flash monitor
 ```
 
-生成物：`build/esp32-quota-monitor.bin`（约 1.06 MB，单应用分区 1.5 MB，剩余约 31%）。
+生成物：`build/esp32-quota-monitor.bin`（约 1.07 MB，应用分区 1500 KB，剩余约 30%）；`idf.py merge-bin` 生成 `build/merged-binary.bin`（约 1.13 MB，用于网页在线烧录）。
 
 `sdkconfig.defaults` 关键配置：4MB Flash、USB-Serial-JTAG 控制台、主任务栈 12 KB（TLS 握手）、
 完整证书包（HTTPS）、SNTP 3 个服务器、尺寸优化。
@@ -159,6 +159,7 @@ tools/
   gen_fonts.py      重新生成 main/fonts_data.c（需要 pillow 与一个中文 TTF/TTC）
   font8x8_basic.h   公共领域 8×8 ASCII 字体源
 sdkconfig.defaults  默认构建配置
+partitions.csv      自定义分区表（nvs / phy_init / factory 1500K / provision 8KB @ 0x188000）
 ```
 
 ### 重新生成中文字体

@@ -6,6 +6,7 @@ idf_component_register(
         "fonts_data.c"
         "led.c"
         "usage.c"
+        "provision.c"
         "ui.c"
         "face.c"
         "web.c"
@@ -26,6 +27,7 @@ idf_component_register(
         esp_driver_rmt
         esp_driver_gpio
         esp_timer
+        esp_partition
         json
         mbedtls
         lwip

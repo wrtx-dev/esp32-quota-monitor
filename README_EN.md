@@ -2,7 +2,7 @@
 
 English | [简体中文](README.md)
 
-> **Web flasher**: open **<https://c3.xwrt.dev/>** to flash this firmware onto an ESP32-C3 straight from your browser (Chrome / Edge / latest Firefox, Web Serial). The same page also offers the merged firmware download and the wiring diagram — no Python or esptool installation needed.
+> **Web flasher**: open **<https://c3.xwrt.dev/>** to flash this firmware onto an ESP32-C3 straight from your browser (Chrome / Edge / latest Firefox, Web Serial). The same page also offers the merged firmware download and the wiring diagram — no Python or esptool installation needed. Optionally pre-fill WiFi, account API keys, language, LED / screen / refresh settings while flashing: they are packed locally in the browser, written to the device's `provision` partition, imported into NVS on first boot and erased afterwards, so the device works right after flashing without re-provisioning.
 
 A small ESP-IDF desktop monitor that polls several data sources and shows them on a 0.96" SSD1306 OLED:
 
@@ -119,7 +119,7 @@ Pinout (same wiring as the Arduino robot-eyes board):
 
 ## Build and flash
 
-**Flash online (recommended)**: <https://c3.xwrt.dev/> — flash the merged firmware from your browser over Web Serial (Chrome / Edge / latest Firefox), and download the `.bin` or view the Waveshare ESP32-C3-Zero wiring diagram on the same page.
+**Flash online (recommended)**: <https://c3.xwrt.dev/> — flash the merged firmware from your browser over Web Serial (Chrome / Edge / latest Firefox). "Provision settings while flashing" lets you optionally pre-fill WiFi, account API keys and device settings (written locally to the `provision` partition, imported on first boot, never sent to any server). The same page also offers the merged `.bin` download and the Waveshare ESP32-C3-Zero wiring diagram.
 
 **Build and flash locally**: requirements ESP-IDF v5.5.x.
 
@@ -133,7 +133,7 @@ idf.py build
 idf.py -p /dev/cu.usbmodem* flash monitor
 ```
 
-Output: `build/esp32-quota-monitor.bin` (~1.06 MB; single-app partition is 1.5 MB, ~31% free).
+Output: `build/esp32-quota-monitor.bin` (~1.07 MB; app partition is 1500 KB, ~30% free); `idf.py merge-bin` produces `build/merged-binary.bin` (~1.13 MB) for web flashing.
 
 Key `sdkconfig.defaults` options: 4MB flash, USB-Serial-JTAG console, 12 KB main task stack (TLS handshake),
 full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
@@ -174,6 +174,8 @@ main/
   ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
                     trend page (sparkline + prediction), standby clock, error page, message pages, setup page
   face.c/.h         procedural standby mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
+  provision.c/.h    flash-time config import: reads the `provision` partition (magic `OCPV` + JSON + CRC32),
+                    stores it in NVS and erases the partition
   web.c/.h          HTTP server (/ , /status, /scan, /save), captive DNS, per-account result cache
   www/portal_zh.html / portal_en.html  provisioning page (WiFi only, served at / in AP mode)
   www/index_zh.html  / index_en.html   monitor settings page (multi-account status + account editor + LED /
@@ -183,6 +185,7 @@ tools/
   gen_fonts.py      regenerates main/fonts_data.c (needs pillow and a CJK TTF/TTC)
   font8x8_basic.h   public-domain 8×8 ASCII font source
 sdkconfig.defaults  default build configuration
+partitions.csv      custom partition table (nvs / phy_init / factory 1500K / provision 8KB @ 0x188000)
 ```
 
 ### Regenerating the CJK font

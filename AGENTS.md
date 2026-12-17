@@ -44,6 +44,7 @@
 | `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |
 | `main/ui.c/.h` | OLED 各页面：标题条、汇总页、OpenCode 页、限额用尽页、DeepSeek 页、趋势页（sparkline+预测）、待机时钟、错误页、消息页、配网页 |
 | `main/face.c/.h` | 待机表情程序化渲染器：6 种情绪 + 随机动作，128×64 1bpp，纯自有绘制（禁止引入 RoboEyes 等第三方眼库） |
+| `main/provision.c/.h` | 烧录配置导入：读取 `provision` 分区（`OCPV` 头 + JSON + CRC32）→ `settings_set()` 写入 NVS → 擦除分区 |
 | `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`）、Captive DNS、账号结果快照 |
 | `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
 | `main/www/index_{zh,en}.html` | STA 设置页（多账号状态 + 账号编辑 + LED/间隔/语言），通过 EMBED_TXTFILES 嵌入 |
@@ -111,6 +112,13 @@
   - STA 模式：JSON `{refresh, rotate, lang, led:{mode, brightness}, screen:{contrast, clock, standby, off, tz}, display:{overview, trend, rolling, weekly, monthly, ds_breakdown}, accounts:[{type,name,key,old}]}` → 立即生效不重启；`key` 为空且 `old` 有效时沿用旧 Key，`old:null` 时必须提供 `key`；`display` 全关时强制开启 `rolling`；`screen.standby` 取 `clock`/`face`/`both`。
 - Captive DNS 对任意 A 查询返回 AP IP；404 处理在 AP 模式下跳转 `http://192.168.4.1/`，STA 模式跳转 `/`。
 - 页面只使用相对路径 `fetch`，不引入外部 CDN/字体/脚本（设备离线可用）。
+
+### 烧录配置导入（`provision.c`）
+
+- 网页在线烧录可选的“烧录时写入配置”由 flasher 在浏览器本地生成 blob（`OCPV` magic + version 1 + 长度 + JSON 的 CRC-32），写入 `provision` 分区（0x188000，8KB，独立于合并镜像，作为第二段 `fileArray` 用 esptool-js 写入）。
+- Blob 格式：偏移 0..3 `"OCPV"`，4 版本=1，5..7 保留，8..11 payload 长度（u32 LE，≤7000），12..15 CRC-32（zlib/ISO-HDLC，小端），16.. UTF-8 JSON；JSON 字段与 `web.c` 的 `POST /save` 同一结构：`wifi{ssid,pass}`、`lang`、`refresh`、`rotate`、`led{mode,brightness}`、`screen{contrast,clock,standby,off,tz}`、`display{overview,trend,rolling,weekly,monthly,ds_breakdown}`、`accounts[{type,name,key}]`（空 key 条目忽略；也可只填部分字段，缺失项保留 NVS/默认值）。
+- `app_main()` 在 `settings_init()` 之后调用 `provision_import_and_clear()`：空白分区直接忽略；magic/长度/CRC/JSON 任一不合法则记录日志并清除分区（安全回退到配网/默认设置）；成功则 `settings_set()` 后立即擦除整个分区，避免凭据残留在裸分区。分区表变更后必须同步 `web-flasher/scripts/sync-firmware.sh`（读取本仓库 `partitions.csv` 输出 `provision_offset` / `provision_size` 到 manifest）。
+- 安全：烧录配置只在浏览器本地生成并写入 USB 设备，绝不上传服务器/写入 D1 日志。
 
 ### 按键与轮换（`main.c`）
 - 短按（多账号）：切到下一页 + 滑动动画 + 暂停自动轮播，最后一次按键 30 秒后自动恢复轮播；单账号：立即触发刷新周期。

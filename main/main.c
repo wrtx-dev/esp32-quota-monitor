@@ -24,6 +24,7 @@
 #include "ui.h"
 #include "face.h"
 #include "web.h"
+#include "provision.h"
 
 static const char *TAG = "main";
 
@@ -834,6 +835,9 @@ void app_main(void)
     }
 
     settings_init();
+    // Import optional settings written by the web flasher (provision partition)
+    // before reading the configuration; the partition is erased afterwards.
+    provision_import_and_clear();
     wifi_init();
     web_start();
     web_set_net(false, false, "");
