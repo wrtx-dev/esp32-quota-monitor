@@ -57,10 +57,19 @@ typedef struct {
     uint8_t standby_mode;         // STANDBY_CLOCK / FACE / BOTH
     uint16_t screen_timeout_sec;  // idle seconds before screen off, 0 = never
     int8_t tz_offset;             // local time UTC offset in hours, -12..14
+    uint8_t oled_addr;            // OLED SSD1306 7-bit I2C address (default 0x3C)
+    int8_t oled_sda;              // OLED I2C SDA GPIO (default 4)
+    int8_t oled_scl;              // OLED I2C SCL GPIO (default 5)
     uint8_t display_flags;        // DISP_FLAG_* bitmask (what the OLED shows)
     uint8_t account_count;
     account_t accounts[MAX_ACCOUNTS];
 } settings_t;
+
+// OLED wiring validation helpers (VCC/GND are fixed to 3V3/GND).
+#define OLED_ADDR_MIN 0x08
+#define OLED_ADDR_MAX 0x77
+bool settings_valid_pin(int pin);
+bool settings_valid_oled(uint8_t addr, int sda, int scl);
 
 void settings_init(void);
 // Thread-safe snapshot copy.

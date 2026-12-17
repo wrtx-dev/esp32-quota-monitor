@@ -6,7 +6,7 @@
 #define PIN_NEOPIXEL 10
 #define PIN_BOOT 9
 
-// SSD1306 OLED
+// SSD1306 OLED defaults (configurable via settings / flash-time provisioning)
 #define OLED_I2C_ADDR 0x3C
 #define OLED_WIDTH 128
 #define OLED_HEIGHT 64
@@ -31,4 +31,4 @@
 
 // Application info
 #define APP_NAME "OpenCode Monitor"
-#define APP_VERSION "1.2.0"
+#define APP_VERSION "1.3.0"

@@ -4,7 +4,9 @@
 #include <stdbool.h>
 #include "esp_err.h"
 
-esp_err_t display_init(void);
+// Initialises the SSD1306 on the given I2C address and GPIO pins
+// (VCC/GND are wired to 3V3/GND and are not configurable).
+esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin);
 
 void display_clear(void);
 void display_flush(void);

@@ -48,12 +48,12 @@ static esp_err_t write_cmds(const uint8_t *cmds, size_t len)
     return i2c_master_transmit(s_dev, buf, len + 1, 100);
 }
 
-esp_err_t display_init(void)
+esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
 {
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = I2C_NUM_0,
-        .sda_io_num = PIN_I2C_SDA,
-        .scl_io_num = PIN_I2C_SCL,
+        .sda_io_num = sda_pin,
+        .scl_io_num = scl_pin,
         .clk_source = I2C_CLK_SRC_DEFAULT,
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
@@ -66,7 +66,7 @@ esp_err_t display_init(void)
 
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-        .device_address = OLED_I2C_ADDR,
+        .device_address = addr,
         .scl_speed_hz = 400000,
     };
     err = i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
@@ -76,8 +76,8 @@ esp_err_t display_init(void)
     }
 
     // Probe the panel before talking to it; a missing OLED should not abort boot.
-    if (i2c_master_probe(s_bus, OLED_I2C_ADDR, 100) != ESP_OK) {
-        ESP_LOGE(TAG, "SSD1306 not found at 0x%02X", OLED_I2C_ADDR);
+    if (i2c_master_probe(s_bus, addr, 100) != ESP_OK) {
+        ESP_LOGE(TAG, "SSD1306 not found at 0x%02X (SDA=%d SCL=%d)", addr, sda_pin, scl_pin);
         return ESP_ERR_NOT_FOUND;
     }
 

@@ -147,6 +147,20 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
         }
     }
 
+    if ((j = cJSON_GetObjectItemCaseSensitive(root, "oled")) && cJSON_IsObject(j)) {
+        double a, sda, scl;
+        int na = get_number(j, "addr", &a) ? (int)a : cfg->oled_addr;
+        int ns = get_number(j, "sda", &sda) ? (int)sda : cfg->oled_sda;
+        int nc = get_number(j, "scl", &scl) ? (int)scl : cfg->oled_scl;
+        if (settings_valid_oled((uint8_t)na, ns, nc)) {
+            cfg->oled_addr = (uint8_t)na;
+            cfg->oled_sda = (int8_t)ns;
+            cfg->oled_scl = (int8_t)nc;
+        } else {
+            ESP_LOGW(TAG, "ignoring invalid oled config addr=%d sda=%d scl=%d", na, ns, nc);
+        }
+    }
+
     if ((j = cJSON_GetObjectItemCaseSensitive(root, "display")) && cJSON_IsObject(j)) {
         uint8_t flags = 0;
         static const struct { const char *key; uint8_t bit; } kMap[] = {

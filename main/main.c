@@ -598,6 +598,15 @@ static void monitor_loop(void)
         if (first || web_consume_config_changed()) {
             bool reset_all = first;
             if (!first) {
+                // OLED address / I2C pins are applied at display init, so a change
+                // from the LAN web page requires a reboot.
+                if (cfg.oled_addr != prev.oled_addr ||
+                    cfg.oled_sda != prev.oled_sda ||
+                    cfg.oled_scl != prev.oled_scl) {
+                    ESP_LOGI(TAG, "OLED config changed (addr 0x%02X SDA=%d SCL=%d), restarting",
+                             cfg.oled_addr, cfg.oled_sda, cfg.oled_scl);
+                    esp_restart();
+                }
                 if (cfg.account_count != prev.account_count ||
                     cfg.refresh_sec != prev.refresh_sec ||
                     memcmp(cfg.accounts, prev.accounts, sizeof(cfg.accounts)) != 0) {
@@ -830,20 +839,23 @@ void app_main(void)
     led_init();
     button_init();
 
-    if (display_init() != ESP_OK) {
-        ESP_LOGE(TAG, "OLED init failed, continuing without display");
-    }
-
     settings_init();
     // Import optional settings written by the web flasher (provision partition)
-    // before reading the configuration; the partition is erased afterwards.
+    // before initialising the display so a configured OLED address / pins apply.
     provision_import_and_clear();
+
+    settings_t cfg;
+    settings_get(&cfg);
+
+    if (display_init(cfg.oled_addr, cfg.oled_sda, cfg.oled_scl) != ESP_OK) {
+        ESP_LOGE(TAG, "OLED init failed (addr 0x%02X SDA=%d SCL=%d), continuing without display",
+                 cfg.oled_addr, cfg.oled_sda, cfg.oled_scl);
+    }
+
     wifi_init();
     web_start();
     web_set_net(false, false, "");
 
-    settings_t cfg;
-    settings_get(&cfg);
     display_set_contrast(cfg.screen_contrast);
 
     if (cfg.ssid[0]) {

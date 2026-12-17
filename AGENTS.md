@@ -38,7 +38,7 @@
 | `main/main.c` | 入口、WiFi 连接/配网流程、按键、LED 模式输出、页面表与轮换（滑动动画）、历史样本与预测、待机时钟/息屏、逐账号抓取循环 |
 | `main/config.h` | 管脚、AP 名称/密码、数据端点、默认值与上下限 |
 | `main/settings.c/.h` | NVS 配置（WiFi、刷新/轮换间隔、语言、LED、最多 6 个账号），互斥快照存取 |
-| `main/display.c/.h` | SSD1306 I2C 驱动（含开关屏/对比度）、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
+| `main/display.c/.h` | SSD1306 I2C 驱动（含开关屏/对比度；地址与 SDA/SCL 引脚由 `display_init(addr, sda, scl)` 传入，来自设置）、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
 | `main/fonts_data.c/.h` | **生成文件**：等宽字体数据（8×8 英文单元 + 16×16 中文子集，不要手改） |
 | `main/led.c/.h` | WS2812（RMT copy encoder）底层输出 |
 | `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |
@@ -94,11 +94,11 @@
 - 失败时保留旧的 `valid` 数据但写入 `err/http_status/fetched_at`；单个账号失败后整个周期 15 秒重试。
 
 ### 配置与 NVS（`settings.c`）
-- 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `screen_contrast` / `clock_timeout_sec`（待机进入时间）/ `standby_mode`（`STANDBY_CLOCK` / `STANDBY_FACE` / `STANDBY_BOTH`，NVS 键 `stby`，默认 BOTH）/ `screen_timeout_sec` / `tz_offset` / `display_flags`（`DISP_FLAG_*` 位掩码，NVS 键 `disp`，默认全开 0x3F）/ `account_count` / `accounts[6]`。
+- 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `screen_contrast` / `clock_timeout_sec`（待机进入时间）/ `standby_mode`（`STANDBY_CLOCK` / `STANDBY_FACE` / `STANDBY_BOTH`，NVS 键 `stby`，默认 BOTH）/ `screen_timeout_sec` / `tz_offset` / `oled_addr` / `oled_sda` / `oled_scl`（NVS 键 `oled_a` / `oled_s` / `oled_c`，默认 0x3C/4/5）、`display_flags`（`DISP_FLAG_*` 位掩码，NVS 键 `disp`，默认全开 0x3F）/ `account_count` / `accounts[6]`。
 - 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`）→ 中英文 `index_*.html` → `README.md` / `README_EN.md` / 本文件。
 - 账号整块以 blob 存取；保留旧单 Key（NVS 键 `key`）迁移为第一个 OpenCode 账号的逻辑。
 - API Key 明文存于 NVS，但**不得回传给网页**：只返回 `key_hint`，编辑时用 `old` 下标沿用旧 Key。
-- 上下限：`MAX_ACCOUNTS=6`，刷新 15–3600s，轮换 5–120s（默认 10），LED 亮度 5–100%，对比度 20–255（默认 207），待机时钟/息屏 0–3600s（默认 30/0），时区 -12..14（默认 8）。
+- 上下限：`MAX_ACCOUNTS=6`，刷新 15–3600s，轮换 5–120s（默认 10），LED 亮度 5–100%，对比度 20–255（默认 207），待机时钟/息屏 0–3600s（默认 30/0），时区 -12..14（默认 8）；OLED 配置 `oled_addr`（默认 0x3C，范围 0x08–0x77）、`oled_sda`/`oled_scl`（默认 4/5，合法引脚 GPIO0–10、GPIO20–21，且不相同，VCC/GND 固定 3V3/GND 不配置），由 `settings_valid_oled()` 校验。
 
 ### LED（`led.c` / `main.c`）
 - WS2812 接 GPIO10，RMT copy encoder；`led_output()` 做颜色去重，`led_update()` 按 `led_mode` 输出。
@@ -116,7 +116,8 @@
 ### 烧录配置导入（`provision.c`）
 
 - 网页在线烧录可选的“烧录时写入配置”由 flasher 在浏览器本地生成 blob（`OCPV` magic + version 1 + 长度 + JSON 的 CRC-32），写入 `provision` 分区（0x188000，8KB，独立于合并镜像，作为第二段 `fileArray` 用 esptool-js 写入）。
-- Blob 格式：偏移 0..3 `"OCPV"`，4 版本=1，5..7 保留，8..11 payload 长度（u32 LE，≤7000），12..15 CRC-32（zlib/ISO-HDLC，小端），16.. UTF-8 JSON；JSON 字段与 `web.c` 的 `POST /save` 同一结构：`wifi{ssid,pass}`、`lang`、`refresh`、`rotate`、`led{mode,brightness}`、`screen{contrast,clock,standby,off,tz}`、`display{overview,trend,rolling,weekly,monthly,ds_breakdown}`、`accounts[{type,name,key}]`（空 key 条目忽略；也可只填部分字段，缺失项保留 NVS/默认值）。
+- Blob 格式：偏移 0..3 `"OCPV"`，4 版本=1，5..7 保留，8..11 payload 长度（u32 LE，≤7000），12..15 CRC-32（zlib/ISO-HDLC，小端），16.. UTF-8 JSON；JSON 字段与 `web.c` 的 `POST /save` 同一结构：`wifi{ssid,pass}`、`oled{addr,sda,scl}`、`lang`、`refresh`、`rotate`、`led{mode,brightness}`、`screen{contrast,clock,standby,off,tz}`、`display{overview,trend,rolling,weekly,monthly,ds_breakdown}`、`accounts[{type,name,key}]`（空 key 条目忽略；也可只填部分字段，缺失项保留 NVS/默认值）。
+- `app_main()` 顺序：`settings_init()` → `provision_import_and_clear()` → `display_init(cfg.oled_addr, cfg.oled_sda, cfg.oled_scl)`（因此烧录配置里的 OLED 地址/引脚在首次启动即生效）→ `wifi_init()`…；`display_init` 失败仅记录日志并继续（无屏仍可通过网页修改配置）。
 - `app_main()` 在 `settings_init()` 之后调用 `provision_import_and_clear()`：空白分区直接忽略；magic/长度/CRC/JSON 任一不合法则记录日志并清除分区（安全回退到配网/默认设置）；成功则 `settings_set()` 后立即擦除整个分区，避免凭据残留在裸分区。分区表变更后必须同步 `web-flasher/scripts/sync-firmware.sh`（读取本仓库 `partitions.csv` 输出 `provision_offset` / `provision_size` 到 manifest）。
 - 安全：烧录配置只在浏览器本地生成并写入 USB 设备，绝不上传服务器/写入 D1 日志。
 

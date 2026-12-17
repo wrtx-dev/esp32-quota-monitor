@@ -29,6 +29,7 @@ const T = {
     resetting: '正在复位设备（ESP32-C3 原生 USB 串口使用 USB-JTAG 复位序列）…',
     resetFail: '自动复位失败，请手动拔插 USB 或按一下 RESET 键。',
     dispMeterRequired: '显示内容里至少保留一个 OpenCode 窗口（5 小时 / 每周 / 每月）。',
+    oledInvalid: 'OLED 参数无效：地址需在 0x08–0x77，引脚可用 GPIO0–10、GPIO20–21，且 SDA ≠ SCL。',
   },
   en: {
     fetch: 'Fetching firmware…',
@@ -52,6 +53,7 @@ const T = {
     resetting: 'Resetting the device (USB-JTAG reset sequence for the ESP32-C3 native USB port)…',
     resetFail: 'Automatic reset failed — unplug/replug USB or press the RESET button.',
     dispMeterRequired: 'Keep at least one OpenCode window (5-hour / weekly / monthly) enabled.',
+    oledInvalid: 'Invalid OLED settings: address 0x08–0x77, pins GPIO0–10 or GPIO20–21, and SDA ≠ SCL.',
   },
 };
 
@@ -214,6 +216,30 @@ function collectProvisionConfig() {
   const tz = numValue('cfgTz');
   if (tz !== null) screen.tz = tz;
   if (Object.keys(screen).length) cfg.screen = screen;
+
+  // Optional OLED address / I2C pins (blank = firmware defaults 0x3C / GPIO4 / GPIO5).
+  const oledRaw = {
+    addr: $('cfgOledAddr') ? $('cfgOledAddr').value.trim() : '',
+    sda: $('cfgOledSda') ? $('cfgOledSda').value.trim() : '',
+    scl: $('cfgOledScl') ? $('cfgOledScl').value.trim() : '',
+  };
+  if (oledRaw.addr || oledRaw.sda || oledRaw.scl) {
+    const oled = {};
+    let addr = 0x3c;
+    let sda = 4;
+    let scl = 5;
+    if (oledRaw.addr) {
+      addr = /^0x/i.test(oledRaw.addr) ? parseInt(oledRaw.addr, 16) : Number(oledRaw.addr);
+      oled.addr = addr;
+    }
+    if (oledRaw.sda) { sda = Number(oledRaw.sda); oled.sda = sda; }
+    if (oledRaw.scl) { scl = Number(oledRaw.scl); oled.scl = scl; }
+    const pinOk = (p) => Number.isInteger(p) && ((p >= 0 && p <= 10) || p === 20 || p === 21);
+    if (!Number.isInteger(addr) || addr < 0x08 || addr > 0x77 || !pinOk(sda) || !pinOk(scl) || sda === scl) {
+      throw new Error(t.oledInvalid);
+    }
+    cfg.oled = oled;
+  }
 
   const displayEls = {
     overview: $('cfgDispOverview'),

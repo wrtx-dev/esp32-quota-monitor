@@ -394,7 +394,7 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.2.0</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.3.0</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -404,7 +404,7 @@ ZH_HOME = dict(
         当前浏览器不支持 <strong>Web Serial</strong>。请使用最新版桌面 Chrome、Edge 或 Firefox 打开本页，或<a href="#download">下载固件</a>到本地烧录。
       </div>
 
-      <p class="hint">支持 <strong>Chrome、Edge 以及最新版 Firefox</strong>（Web Serial API，需 HTTPS；Safari 暂不支持）。请使用带数据传输功能的 USB-C 数据线。首次使用先按<a href="#wiring">接线图</a>连接 OLED 模块（板载 LED 与按键无需接线）。可在下方展开「烧录时写入配置」，预填 WiFi、账号 API Key 与设备设置。</p>
+      <p class="hint">支持 <strong>Chrome、Edge 以及最新版 Firefox</strong>（Web Serial API，需 HTTPS；Safari 暂不支持）。请使用带数据传输功能的 USB-C 数据线。首次使用先按<a href="#wiring">接线图</a>连接 OLED 模块（板载 LED 与按键无需接线）。可在下方展开「烧录时写入配置」，预填 WiFi、账号 API Key、OLED 地址/引脚与设备设置。</p>
 
       <details class="cfg-details">
         <summary>烧录时写入配置（可选 · 仅在浏览器本地生成，不上传服务器）</summary>
@@ -417,6 +417,13 @@ ZH_HOME = dict(
           <h3>账号与 API Key</h3>
           <div id="cfgAccList"></div>
           <button type="button" class="btn secondary small" id="cfgAddAcc">+ 添加账号</button>
+          <h3>OLED 屏幕（可选 · 留空使用默认：地址 0x3C、SDA=GPIO4、SCL=GPIO5）</h3>
+          <div class="cfg-grid">
+            <div><label for="cfgOledAddr">I2C 地址</label><input type="text" id="cfgOledAddr" maxlength="6" placeholder="0x3C" autocomplete="off"></div>
+            <div><label for="cfgOledSda">SDA 引脚（GPIO）</label><input type="number" id="cfgOledSda" min="0" max="21" step="1" placeholder="4"></div>
+            <div><label for="cfgOledScl">SCL 引脚（GPIO）</label><input type="number" id="cfgOledScl" min="0" max="21" step="1" placeholder="5"></div>
+          </div>
+          <p class="hint">VCC 接 3V3、GND 接 GND，无需配置。可用引脚 GPIO0–10、GPIO20–21（避免使用 BOOT=GPIO9、板载 LED=GPIO10）；地址范围 0x08–0x77。</p>
           <h3>设备设置</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">界面语言</label><select id="cfgLang"><option value="">默认（中文）</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -488,7 +495,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
 
     <section class="card" id="wiring">
       <h2>接线图</h2>
-      <p class="hint">按 Waveshare ESP32-C3-Zero 真实引脚顺序绘制（焊盘 1–18 从 USB-C 一端起逆时针编号）。只需外接一块 I2C OLED 模块；板载 WS2812 RGB LED（GPIO10）与 BOOT 按键（GPIO9）无需接线。</p>
+      <p class="hint">按 Waveshare ESP32-C3-Zero 真实引脚顺序绘制（焊盘 1–18 从 USB-C 一端起逆时针编号）。只需外接一块 I2C OLED 模块；板载 WS2812 RGB LED（GPIO10）与 BOOT 按键（GPIO9）无需接线。默认 OLED 地址 0x3C、SDA=GPIO4、SCL=GPIO5；如改接其他引脚/地址，可在烧录配置或设备网页的 OLED 设置中修改。</p>
       <figure class="wiring-figure">
         ''' + SVG + '''
       </figure>
@@ -542,7 +549,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.2.0",
+                "softwareVersion": "1.3.0",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -725,7 +732,7 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.2.0</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.3.0</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -736,7 +743,7 @@ EN_HOME = dict(
         or <a href="#download">download the firmware</a> and flash it locally.
       </div>
 
-      <p class="hint">Works in <strong>Chrome, Edge and the latest Firefox</strong> (Web Serial API over HTTPS; Safari is not supported). Use a USB-C cable that supports data transfer. Wire the OLED module first using the <a href="#wiring">wiring guide</a> — the onboard LED and BOOT button need no wiring. Expand "Provision settings while flashing" below to pre-fill WiFi, account API keys and device settings.</p>
+      <p class="hint">Works in <strong>Chrome, Edge and the latest Firefox</strong> (Web Serial API over HTTPS; Safari is not supported). Use a USB-C cable that supports data transfer. Wire the OLED module first using the <a href="#wiring">wiring guide</a> — the onboard LED and BOOT button need no wiring. Expand "Provision settings while flashing" below to pre-fill WiFi, account API keys, OLED address/pins and device settings.</p>
 
       <details class="cfg-details">
         <summary>Provision settings while flashing (optional · generated locally, never uploaded)</summary>
@@ -749,6 +756,13 @@ EN_HOME = dict(
           <h3>Accounts &amp; API keys</h3>
           <div id="cfgAccList"></div>
           <button type="button" class="btn secondary small" id="cfgAddAcc">+ Add account</button>
+          <h3>OLED display (optional · leave empty for defaults: address 0x3C, SDA=GPIO4, SCL=GPIO5)</h3>
+          <div class="cfg-grid">
+            <div><label for="cfgOledAddr">I2C address</label><input type="text" id="cfgOledAddr" maxlength="6" placeholder="0x3C" autocomplete="off"></div>
+            <div><label for="cfgOledSda">SDA pin (GPIO)</label><input type="number" id="cfgOledSda" min="0" max="21" step="1" placeholder="4"></div>
+            <div><label for="cfgOledScl">SCL pin (GPIO)</label><input type="number" id="cfgOledScl" min="0" max="21" step="1" placeholder="5"></div>
+          </div>
+          <p class="hint">VCC goes to 3V3 and GND to GND — nothing to configure here. Usable pins: GPIO0–10, GPIO20–21 (avoid BOOT=GPIO9 and onboard LED=GPIO10); address range 0x08–0x77.</p>
           <h3>Device settings</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">Language</label><select id="cfgLang"><option value="">Default (Chinese)</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -820,7 +834,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
 
     <section class="card" id="wiring">
       <h2>Wiring diagram</h2>
-      <p class="hint">Drawn with the real Waveshare ESP32-C3-Zero pin order (pads 1–18 numbered anticlockwise from the USB-C end). Only an external I2C OLED module is needed; the onboard WS2812 RGB LED (GPIO10) and BOOT button (GPIO9) need no wiring.</p>
+      <p class="hint">Drawn with the real Waveshare ESP32-C3-Zero pin order (pads 1–18 numbered anticlockwise from the USB-C end). Only an external I2C OLED module is needed; the onboard WS2812 RGB LED (GPIO10) and BOOT button (GPIO9) need no wiring. Default OLED address 0x3C, SDA=GPIO4, SCL=GPIO5 — change them in the flash settings or the device LAN page if you wire different pins.</p>
       <figure class="wiring-figure">
         ''' + SVG + '''
       </figure>
@@ -874,7 +888,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.2.0",
+                "softwareVersion": "1.3.0",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,

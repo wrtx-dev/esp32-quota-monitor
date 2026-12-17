@@ -2,7 +2,7 @@
 
 English | [简体中文](README.md)
 
-> **Web flasher**: open **<https://c3.xwrt.dev/>** to flash this firmware onto an ESP32-C3 straight from your browser (Chrome / Edge / latest Firefox, Web Serial). The same page also offers the merged firmware download and the wiring diagram — no Python or esptool installation needed. Optionally pre-fill WiFi, account API keys, language, LED / screen / refresh settings while flashing: they are packed locally in the browser, written to the device's `provision` partition, imported into NVS on first boot and erased afterwards, so the device works right after flashing without re-provisioning.
+> **Web flasher**: open **<https://c3.xwrt.dev/>** to flash this firmware onto an ESP32-C3 straight from your browser (Chrome / Edge / latest Firefox, Web Serial). The same page also offers the merged firmware download and the wiring diagram — no Python or esptool installation needed. Optionally pre-fill WiFi, account API keys, **OLED I2C address and SDA/SCL pins**, language, LED / screen / display-content / refresh settings while flashing: they are packed locally in the browser, written to the device's `provision` partition, imported into NVS on first boot and erased afterwards, so the device works right after flashing without re-provisioning. OLED defaults are address `0x3C`, SDA=GPIO4, SCL=GPIO5 (VCC→3V3 and GND→GND need no configuration); they can also be changed later on the device LAN page (the device restarts automatically).
 
 A small ESP-IDF desktop monitor that polls several data sources and shows them on a 0.96" SSD1306 OLED:
 

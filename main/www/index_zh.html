@@ -124,6 +124,14 @@
       <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
     </div>
 
+    <label for="oledAddr">OLED I2C 地址（十六进制，默认 0x3C）</label>
+    <input type="text" id="oledAddr" placeholder="0x3C" autocomplete="off">
+    <label for="oledSda">OLED SDA 引脚（默认 GPIO4）</label>
+    <input type="number" id="oledSda" min="0" max="21" step="1" placeholder="4">
+    <label for="oledScl">OLED SCL 引脚（默认 GPIO5）</label>
+    <input type="number" id="oledScl" min="0" max="21" step="1" placeholder="5">
+    <div class="hint">VCC 接 3V3、GND 接 GND 无需配置；可用引脚 GPIO0–10、GPIO20–21（避免与 BOOT=GPIO9、LED=GPIO10 冲突）。修改 OLED 参数后设备会自动重启。</div>
+
     <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
 
@@ -260,6 +268,10 @@ function applyStatus(s) {
     $('ledMode').value = led.mode || 'status';
     $('ledBright').value = led.brightness || 50;
     updateLedUi();
+    const ol = s.oled || {};
+    $('oledAddr').value = '0x' + Number(ol.addr || 60).toString(16).toUpperCase().padStart(2, '0');
+    $('oledSda').value = (ol.sda === undefined) ? 4 : ol.sda;
+    $('oledScl').value = (ol.scl === undefined) ? 5 : ol.scl;
     const sc = s.screen || {};
     $('scrContrast').value = sc.contrast || 207;
     $('scrContrastVal').textContent = $('scrContrast').value;
@@ -354,7 +366,19 @@ $('cfg').addEventListener('submit', async (e) => {
       return;
     }
   }
+  const addrRaw = String($('oledAddr').value || '').trim();
+  const oledAddr = /^0x/i.test(addrRaw) ? parseInt(addrRaw, 16) : Number(addrRaw);
+  const oledSda = Number($('oledSda').value);
+  const oledScl = Number($('oledScl').value);
+  const pinOk = (p) => (Number.isInteger(p) && ((p >= 0 && p <= 10) || p === 20 || p === 21));
+  if (!Number.isInteger(oledAddr) || oledAddr < 8 || oledAddr > 119) {
+    msg.className = 'msg err'; msg.textContent = 'OLED I2C 地址需在 0x08–0x77 之间'; return;
+  }
+  if (!pinOk(oledSda) || !pinOk(oledScl) || oledSda === oledScl) {
+    msg.className = 'msg err'; msg.textContent = 'OLED 引脚无效：可用 GPIO0–10、GPIO20–21，且 SDA 与 SCL 不能相同'; return;
+  }
   const payload = {
+    oled: { addr: oledAddr, sda: oledSda, scl: oledScl },
     refresh: Number($('refresh').value) || 60,
     rotate: Number($('rotate').value) || 10,
     lang: $('langSel').value,

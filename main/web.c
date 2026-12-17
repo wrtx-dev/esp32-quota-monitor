@@ -278,6 +278,11 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(led, "mode", led_mode);
     cJSON_AddNumberToObject(led, "brightness", cfg.led_brightness);
 
+    cJSON *oled = cJSON_AddObjectToObject(root, "oled");
+    cJSON_AddNumberToObject(oled, "addr", cfg.oled_addr);
+    cJSON_AddNumberToObject(oled, "sda", cfg.oled_sda);
+    cJSON_AddNumberToObject(oled, "scl", cfg.oled_scl);
+
     cJSON *scr = cJSON_AddObjectToObject(root, "screen");
     cJSON_AddNumberToObject(scr, "contrast", cfg.screen_contrast);
     cJSON_AddNumberToObject(scr, "clock", cfg.clock_timeout_sec);
@@ -555,6 +560,23 @@ static esp_err_t save_handler(httpd_req_t *req)
                     if (br < 5) br = 5;
                     if (br > 100) br = 100;
                     cfg.led_brightness = (uint8_t)br;
+                }
+            }
+
+            const cJSON *joled = cJSON_GetObjectItemCaseSensitive(root, "oled");
+            if (cJSON_IsObject(joled)) {
+                const cJSON *ja = cJSON_GetObjectItemCaseSensitive(joled, "addr");
+                const cJSON *jsda = cJSON_GetObjectItemCaseSensitive(joled, "sda");
+                const cJSON *jscl = cJSON_GetObjectItemCaseSensitive(joled, "scl");
+                int addr = cJSON_IsNumber(ja) ? ja->valueint : cfg.oled_addr;
+                int sda = cJSON_IsNumber(jsda) ? jsda->valueint : cfg.oled_sda;
+                int scl = cJSON_IsNumber(jscl) ? jscl->valueint : cfg.oled_scl;
+                if (settings_valid_oled((uint8_t)addr, sda, scl)) {
+                    cfg.oled_addr = (uint8_t)addr;
+                    cfg.oled_sda = (int8_t)sda;
+                    cfg.oled_scl = (int8_t)scl;
+                } else {
+                    ESP_LOGW(TAG, "ignoring invalid OLED config addr=%d sda=%d scl=%d", addr, sda, scl);
                 }
             }
 

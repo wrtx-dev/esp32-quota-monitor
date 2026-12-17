@@ -2,7 +2,7 @@
 
 [English](README_EN.md) | 简体中文
 
-> **在线烧录**：打开 **<https://c3.xwrt.dev/>** 即可用浏览器（Chrome / Edge / 最新版 Firefox，Web Serial）直接给 ESP32-C3 烧录本固件，同一页面还提供固件下载与接线图，无需安装 Python 或 esptool。烧录时可在页面里可选预填 WiFi、账号 API Key、语言、LED / 屏幕 / 刷新间隔等设置（仅在浏览器本地打包写入设备的 `provision` 分区，固件首次启动自动导入 NVS 并擦除），烧完即用、无需重新配网。
+> **在线烧录**：打开 **<https://c3.xwrt.dev/>** 即可用浏览器（Chrome / Edge / 最新版 Firefox，Web Serial）直接给 ESP32-C3 烧录本固件，同一页面还提供固件下载与接线图，无需安装 Python 或 esptool。烧录时可在页面里可选预填 WiFi、账号 API Key、**OLED I2C 地址与 SDA/SCL 引脚**、语言、LED / 屏幕 / 显示内容 / 刷新间隔等设置（仅在浏览器本地打包写入设备的 `provision` 分区，固件首次启动自动导入 NVS 并擦除），烧完即用、无需重新配网。OLED 默认地址 `0x3C`、SDA=GPIO4、SCL=GPIO5（VCC→3V3、GND→GND 无需配置），也可在设备局域网网页的「屏幕」区修改（改后设备自动重启生效）。
 
 一个基于 ESP-IDF 的小型桌面监视器：在 0.96" SSD1306 OLED 上轮询显示多个数据源：
 

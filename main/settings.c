@@ -9,6 +9,20 @@
 #include "freertos/semphr.h"
 
 static const char *TAG = "settings";
+
+// ESP32-C3 pins usable for I2C: GPIO0-10, GPIO20-21 (12-17 are flash, 18/19 USB,
+// 11 is not exposed on most modules). VCC/GND of the OLED are fixed to 3V3/GND.
+bool settings_valid_pin(int pin)
+{
+    return (pin >= 0 && pin <= 10) || pin == 20 || pin == 21;
+}
+
+bool settings_valid_oled(uint8_t addr, int sda, int scl)
+{
+    if (addr < OLED_ADDR_MIN || addr > OLED_ADDR_MAX) return false;
+    if (!settings_valid_pin(sda) || !settings_valid_pin(scl)) return false;
+    return sda != scl;
+}
 static const char *NS = "ocmon";
 
 static settings_t s_settings;
@@ -27,6 +41,9 @@ static void load_locked(void)
     s_settings.standby_mode = STANDBY_BOTH;
     s_settings.screen_timeout_sec = 0;
     s_settings.tz_offset = 8;
+    s_settings.oled_addr = OLED_I2C_ADDR;
+    s_settings.oled_sda = PIN_I2C_SDA;
+    s_settings.oled_scl = PIN_I2C_SCL;
     s_settings.display_flags = DISP_FLAG_DEFAULT;
 
     nvs_handle_t h;
@@ -81,6 +98,16 @@ static void load_locked(void)
     int8_t tz;
     if (nvs_get_i8(h, "tz", &tz) == ESP_OK && tz >= -12 && tz <= 14) {
         s_settings.tz_offset = tz;
+    }
+    uint8_t oa;
+    int8_t osda, oscl;
+    if (nvs_get_u8(h, "oled_a", &oa) == ESP_OK &&
+        nvs_get_i8(h, "oled_s", &osda) == ESP_OK &&
+        nvs_get_i8(h, "oled_c", &oscl) == ESP_OK &&
+        settings_valid_oled(oa, osda, oscl)) {
+        s_settings.oled_addr = oa;
+        s_settings.oled_sda = osda;
+        s_settings.oled_scl = oscl;
     }
     if (nvs_get_u8(h, "disp", &u8) == ESP_OK) {
         s_settings.display_flags = (uint8_t)(u8 & DISP_FLAG_ALL);
@@ -139,6 +166,9 @@ static bool save_locked(void)
     nvs_set_u16(h, "scr_to", s_settings.screen_timeout_sec);
     nvs_set_i8(h, "tz", s_settings.tz_offset);
     nvs_set_u8(h, "disp", s_settings.display_flags);
+    nvs_set_u8(h, "oled_a", s_settings.oled_addr);
+    nvs_set_i8(h, "oled_s", s_settings.oled_sda);
+    nvs_set_i8(h, "oled_c", s_settings.oled_scl);
     nvs_set_u8(h, "acount", s_settings.account_count);
     nvs_set_blob(h, "accs", s_settings.accounts, sizeof(s_settings.accounts));
     // drop legacy key once accounts are stored
