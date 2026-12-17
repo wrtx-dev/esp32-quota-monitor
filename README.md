@@ -1,5 +1,7 @@
 # OpenCode / DeepSeek 用量监视器（ESP32-C3 Zero）
 
+[English](README_EN.md) | 简体中文
+
 一个基于 ESP-IDF 的小型桌面监视器：在 0.96" SSD1306 OLED 上轮询显示多个数据源：
 
 - **OpenCode Go 订阅**：5 小时 / 每周 / 每月 三个额度窗口的已用百分比与重置倒计时
@@ -102,7 +104,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 
 ```
 main/
-  main.c            入口、WiFi 连接、配网流程、按键、LED 模式（状态/关闭/单色/多色闪烁）、
+  main.c            入口、WiFi 连接、配网流程、按键、LED 模式（状态/关闭/红/绿/多色闪烁）、
                     多账号轮换（含滑动动画）与逐账号抓取循环
   config.h          管脚、AP、两个数据端点、默认值与上下限
   settings.c/.h     NVS 配置（ssid/pass/refresh/rotate/lang/led + 最多 6 个账号）

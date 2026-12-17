@@ -1,6 +1,6 @@
 # AGENTS.md
 
-面向在本仓库中工作的编码代理的项目约定与操作指引。面向用户的说明见 `README.md`。
+面向在本仓库中工作的编码代理的项目约定与操作指引。面向用户的说明见 `README.md`（中文）与 `README_EN.md`（英文）。
 
 ## 项目概览
 
@@ -86,7 +86,7 @@
 
 ### 配置与 NVS（`settings.c`）
 - 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `account_count` / `accounts[6]`。
-- 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`）→ 中英文 `index_*.html` → `README.md` / 本文件。
+- 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`）→ 中英文 `index_*.html` → `README.md` / `README_EN.md` / 本文件。
 - 账号整块以 blob 存取；保留旧单 Key（NVS 键 `key`）迁移为第一个 OpenCode 账号的逻辑。
 - API Key 明文存于 NVS，但**不得回传给网页**：只返回 `key_hint`，编辑时用 `old` 下标沿用旧 Key。
 - 上下限：`MAX_ACCOUNTS=6`，刷新 15–3600s，轮换 5–120s（默认 10），LED 亮度 5–100%。
@@ -115,7 +115,7 @@
 3. 改 OLED 文案或排版：核对 128×64 边界、所需汉字已加入字集并重新生成、中文/英文与单账号/多账号/限额用尽等状态都成立。
 4. 改配置字段：核对默认值、NVS 读写、`/status`、`POST /save`、页面表单与 `README.md`。
 5. 仓库无自动化测试；硬件相关改动在回复中写明已验证项与未验证项（如开发板未接入、未烧录）。
-6. 同步更新 `README.md` 与本文件；**公开文档与提交内容不得包含隐私信息**（本地绝对路径、用户名、真实邮箱、真实 API Key、内网地址等）。
+6. 同步更新 `README.md`、`README_EN.md` 与本文件；**公开文档与提交内容不得包含隐私信息**（本地绝对路径、用户名、真实邮箱、真实 API Key、内网地址等）。
 
 ## 禁止事项
 

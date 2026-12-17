@@ -1,0 +1,219 @@
+# OpenCode / DeepSeek Usage Monitor (ESP32-C3 Zero)
+
+English | [简体中文](README.md)
+
+A small ESP-IDF desktop monitor that polls several data sources and shows them on a 0.96" SSD1306 OLED:
+
+- **OpenCode Go subscription** — used percentage and reset countdown for the 5-hour, weekly and monthly quota windows
+- **Official DeepSeek API** — account balance (total, granted, topped-up; CNY / USD)
+
+Up to 6 accounts, with automatic page rotation on the OLED (or short-press BOOT to switch manually).
+WiFi provisioning is separate from monitor settings: WiFi is configured over a SoftAP portal, while API keys,
+language, refresh/rotation intervals and the LED are configured from a LAN web page. Chinese / English UI.
+
+Data sources:
+
+- `GET https://opencode.ai/inference/go/v1/usage` (`Authorization: Bearer <OpenCode personal API key>`)
+- `GET https://api.deepseek.com/user/balance` (`Authorization: Bearer <DeepSeek API key>`)
+
+## Hardware
+
+Pinout (same wiring as the Arduino robot-eyes board):
+
+| Peripheral | Pin / address | Notes |
+| --- | --- | --- |
+| OLED SSD1306 128×64 | I2C: SDA = GPIO4, SCL = GPIO5, address 0x3C | 400 kHz |
+| WS2812 RGB LED | GPIO10 | RMT driven, status indicator |
+| BOOT button | GPIO9 (active low, internal pull-up) | short press: next page / refresh, hold 3 s: setup mode |
+
+## Features
+
+- **Title strip and usage on the same screen**: an 8px top strip shows the account name (left) and page index
+  `2/4` (right, multi-account only); the usage data sits directly below, with no separate title transition page.
+  The strip is kept on account error pages too.
+- **OpenCode Go page**: title strip + three meter bars `5h / Week / Month` (Chinese 16×16, English `5H/WEEK/MONTH`),
+  12px percentage, 8px reset countdown (`2h15m`, `3d4h`, `12d0h`); 3px bar (1px outline + 1px fill).
+- **Limit reached page**: when any OpenCode window is exhausted (`status = rate-limited` or percentage ≥ 100%),
+  the meters are replaced by `LIMITED / 已限流` + a large 16px reset countdown + `TO RESET / 后重置`.
+  The countdown uses the **latest** reset time among all exhausted windows (i.e. when quota is usable again);
+  it shows `--` until NTP time sync has completed.
+- **DeepSeek page**: title strip + large 16px total balance (8px currency CNY/USD on the right), followed by
+  `GRANT / TOPUP` (Chinese `赠金 / 充值`) rows; `UNAVAILABLE` when the balance cannot be used.
+- **Multiple accounts & rotation**:
+  - one OLED page per account, auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
+  - page changes use a **horizontal slide animation** (~6 frames / 250 ms: the old page slides out left while the
+    new page enters from the right starting with its left edge; composed from a framebuffer + off-screen buffer and
+    flushed to I2C frame by frame);
+  - short-press BOOT: with several accounts, switch to the next page immediately (with slide animation) and
+    **pause auto rotation**; auto rotation resumes 30 seconds after the last press. With a single account it
+    triggers an immediate data refresh;
+  - hold BOOT for 3 seconds: enter WiFi setup mode.
+- **Onboard LED (WS2812) controllable from the web page**, five modes (persisted in NVS, applied immediately):
+  - `Status indicator (default)`: breathing LED — blue = fetching, purple = setup mode, green = all good,
+    yellow = any OpenCode window ≥ 75% or DeepSeek balance ≤ 10, red = ≥ 90% / rate-limited / balance
+    unavailable / request error / network down
+  - `Off`: always dark (also stays dark during setup / boot connection)
+  - `Steady red` / `Steady green`: pure red (255,0,0) / pure green (0,255,0), scaled by the brightness slider (5–100%)
+  - `Multi-colour blink`: 6 colours (red/orange/yellow/green/blue/purple) switching every 260 ms with
+    alternating bright/dim frames, scaled by the brightness slider
+- **Status screens** (OLED): connecting, connected (shows the device IP for 2.5 s), setup mode (hotspot
+  name/password/192.168.4.1), `NO KEY` (shows the device IP when no account is configured), `NO WIFI`,
+  `BAD KEY 401`, `NO SUB 403`, `TOO FAST 429`, `HTTP ERR`, `NET FAIL`, `DATA ERR`.
+- **Provisioning separated from monitor settings**:
+  - **Setup mode (WiFi only)**: on first boot (no config) or after holding BOOT for 3 s, the device opens the
+    hotspot `OpenCode-Mon` (password `12345678`) with a captive-portal DNS. Opening `192.168.4.1` only configures
+    WiFi; the device restarts and joins the network after saving. Setup mode restarts automatically after 10 idle minutes.
+  - **LAN settings page**: once online, open the device IP in a browser (the OLED shows it for 2.5 s after boot).
+    The page contains live status cards for every account plus monitor settings:
+    - account list: up to 6 entries, each with type **OpenCode Go subscription / DeepSeek balance**, a custom
+      display name, an API key (saved keys are only shown as a masked hint; leave blank to keep the existing key),
+      and delete; accounts can be added
+    - OLED rotation interval (5–120 s, default 10 s)
+    - data refresh interval (15–3600 s, default 60 s)
+    - UI language (Chinese / English); switching reloads the page in the new language immediately
+    - onboard LED: mode (status / off / steady red / steady green / multi-colour blink) and brightness
+    - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
+      all accounts and refreshes the OLED
+- **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language
+  (stored in plain text — do not use on shared devices). A legacy single-key config is migrated into the first
+  OpenCode account automatically.
+
+## Build and flash
+
+Requirements: ESP-IDF v5.5.x.
+
+```bash
+source <ESP-IDF directory>/export.sh
+
+idf.py set-target esp32c3      # first time; generates sdkconfig from sdkconfig.defaults
+idf.py build
+
+# with the board connected (ESP32-C3 native USB serial):
+idf.py -p /dev/cu.usbmodem* flash monitor
+```
+
+Output: `build/esp32-quota-monitor.bin` (~1.05 MB; single-app partition is 1.5 MB, ~32% free).
+
+Key `sdkconfig.defaults` options: 4MB flash, USB-Serial-JTAG console, 12 KB main task stack (TLS handshake),
+full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
+
+## Usage
+
+1. After flashing, if no WiFi is configured the OLED shows setup mode and the hotspot `OpenCode-Mon`
+   (password `12345678`) is opened.
+2. Connect a phone / computer to that hotspot and open `http://192.168.4.1`, pick a WiFi network, enter the
+   password and click "Save & connect".
+3. The device restarts and joins the network; the OLED first shows `ONLINE` and its LAN IP for 2.5 s. With no
+   accounts configured it keeps showing `NO KEY` and the IP.
+4. Open `http://<device-ip>` in a browser and add entries under "Data source accounts":
+   - `OpenCode Go subscription`: paste a personal API key from the OpenCode Console (`oc_sk_...`, must be covered
+     by the Go subscription)
+   - `DeepSeek balance`: paste a DeepSeek platform API key (`sk-...`)
+   Add more accounts as needed, adjust rotation/refresh intervals and language, then click "Save & apply now".
+5. The device immediately fetches all accounts and starts rotating (each page has the account name and page index
+   in its top strip, with slide animation on page changes). Short-press BOOT to switch pages manually (auto
+   rotation pauses and resumes 30 s after the last press); hold BOOT for 3 s to re-enter WiFi setup.
+
+## Project layout
+
+```
+main/
+  main.c            entry point, WiFi connect, provisioning, button, LED modes (status/off/red/green/rainbow),
+                    multi-account rotation (with slide animation) and per-account fetch loop
+  config.h          pins, AP, endpoints, defaults and limits
+  settings.c/.h     NVS settings (ssid/pass/refresh/rotate/lang/led + up to 6 accounts)
+  display.c/.h      SSD1306 I2C driver, framebuffer/off-screen buffer, slide animation, monospaced
+                    ASCII 8×8 / 12px (1.5×) and CJK 16×16 drawing
+  fonts_data.c/.h   generated monospaced font data (8×8 ASCII cells + 42 CJK glyphs 16×16 with a 1px safe margin)
+  led.c/.h          WS2812 (RMT copy encoder)
+  usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance
+  ui.c/.h           OLED screens: title strip, OpenCode page, limit page, DeepSeek page, error page, message
+                    pages, setup page
+  web.c/.h          HTTP server (/ , /status, /scan, /save), captive DNS, per-account result cache
+  www/portal_zh.html / portal_en.html  provisioning page (WiFi only, served at / in AP mode)
+  www/index_zh.html  / index_en.html   monitor settings page (multi-account status + account editor + LED /
+                    rotation / refresh / language settings)
+  The four pages above are embedded via EMBED_TXTFILES
+tools/
+  gen_fonts.py      regenerates main/fonts_data.c (needs pillow and a CJK TTF/TTC)
+  font8x8_basic.h   public-domain 8×8 ASCII font source
+sdkconfig.defaults  default build configuration
+```
+
+### Regenerating the CJK font
+
+Only the Chinese characters used by the UI are embedded (时本周月配置模式连接网络中等待密钥无效需要订阅请求过快服务错误数据已限流赠金充值后重…).
+To add new Chinese text, append the new characters to `CJK_CHARS` in `tools/gen_fonts.py` and run:
+
+```bash
+python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
+/tmp/fontgen/bin/python tools/gen_fonts.py      # uses STHeiti Medium by default; a font path can be passed
+```
+
+## Web / HTTP API (also usable from scripts)
+
+- `GET /`: provisioning page in AP mode, monitor settings page in STA mode (`?lang=en` / `?lang=zh` selects the page language)
+- `GET /status`: device state, account list and latest result for each account as JSON
+- `GET /scan`: triggers a WiFi scan, returns `{"networks":[{"ssid","rssi","secure"}]}`
+- `POST /save`:
+  - AP mode (`application/x-www-form-urlencoded` form): `ssid, pass` → saves WiFi and restarts after ~1.2 s
+  - STA mode (JSON): saved and applied immediately, no restart
+
+**STA mode `POST /save` request example**
+
+```json
+{
+  "refresh": 60,
+  "rotate": 10,
+  "lang": "zh",
+  "led": { "mode": "green", "brightness": 50 },
+  "accounts": [
+    { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
+    { "type": "deepseek", "name": "DeepSeek", "key": "sk-...", "old": null }
+  ]
+}
+```
+
+`old` is the index of the account in the stored config: when `key` is empty and `old` is valid, the existing key
+is kept (the page never receives plaintext keys). When `old` is `null`, `key` is required, otherwise the entry is
+ignored. Up to 6 accounts; names keep printable ASCII characters only.
+`led.mode` is one of `status` / `off` / `red` / `green` / `rainbow`; `brightness` is 5–100.
+Changing only the LED or language does not reset fetched account data (no extra requests are triggered).
+
+**`GET /status` response example**
+
+```json
+{
+  "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
+  "led": { "mode": "red", "brightness": 50 },
+  "accounts": [
+    { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",
+      "state": { "err": 0, "http": 200, "age": 12,
+                 "rolling": { "percent": 30, "limited": false, "reset_in": 8100 },
+                 "weekly":  { "percent": 100, "limited": true, "reset_in": 280000 },
+                 "monthly": { "percent": 78, "limited": false, "reset_in": 1036800 } } },
+    { "type": "deepseek", "name": "DeepSeek", "key_hint": "sk-abc...9xyz",
+      "state": { "err": 0, "http": 200, "age": 8, "available": true,
+                 "currency": "CNY", "total": 110.0, "granted": 10.0, "topped_up": 100.0 } }
+  ]
+}
+```
+
+`state.err`: `-1` no data yet, `0` ok, `1` network failure, `2` 401, `3` 403, `4` 429, `5` other HTTP, `6` parse error.
+
+## Notes and limitations
+
+- The OpenCode endpoint only covers **Go subscription** usage; the key must be covered by a Go subscription
+  (personal key or service account key; Go Teams requires a member's personal key). Regular Zen / Console
+  balance is not part of this endpoint.
+- The DeepSeek balance API returns a `balance_infos` array; when both CNY and USD entries exist, the page / OLED
+  prefers the CNY entry.
+- Without SNTP time sync (e.g. right after boot before NTP completes), reset countdowns show `--`; percentages
+  still work.
+- Accounts are fetched one by one (one HTTPS request per account per refresh cycle); a failing account is retried
+  after 15 seconds without blocking the others.
+- Configuration (including API keys) is stored in plain text in device NVS; the web configuration is plain HTTP —
+  use it only on a trusted LAN.
+- No OTA or multiple-WiFi memory; the OLED embeds a fixed Chinese glyph subset, so use English / digits for
+  account names.
