@@ -61,6 +61,9 @@ venv/
 .venv/
 env/
 
+# Local agent skills (project-local, not tracked)
+.agents/
+
 # Language Servers
 .clangd/
 .ccls-cache/
