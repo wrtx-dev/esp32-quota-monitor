@@ -7,6 +7,7 @@ idf_component_register(
         "led.c"
         "usage.c"
         "ui.c"
+        "face.c"
         "web.c"
     INCLUDE_DIRS "."
     EMBED_TXTFILES

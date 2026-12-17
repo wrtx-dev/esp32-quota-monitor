@@ -20,6 +20,18 @@ typedef struct {
     char api_key[160];
 } account_t;
 
+// OLED content selection, configurable from the web page.
+#define DISP_FLAG_OVERVIEW  (1u << 0)  // summary page (only with >= 2 accounts)
+#define DISP_FLAG_TREND     (1u << 1)  // sparkline + prediction page per account
+#define DISP_FLAG_ROLLING   (1u << 2)  // OpenCode 5-hour meter row
+#define DISP_FLAG_WEEKLY    (1u << 3)  // OpenCode weekly meter row
+#define DISP_FLAG_MONTHLY   (1u << 4)  // OpenCode monthly meter row
+#define DISP_FLAG_DS_BREAK  (1u << 5)  // DeepSeek granted/topped-up rows
+#define DISP_FLAG_FACE      (1u << 6)  // mascot face page
+#define DISP_FLAG_ALL       (DISP_FLAG_OVERVIEW | DISP_FLAG_TREND | DISP_FLAG_ROLLING | \
+                             DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY | DISP_FLAG_DS_BREAK | DISP_FLAG_FACE)
+#define DISP_FLAG_DEFAULT   DISP_FLAG_ALL
+
 // Onboard WS2812 LED behaviour, configurable from the web page.
 #define LED_MODE_STATUS 0   // follow device/usage state (default)
 #define LED_MODE_OFF 1      // always off
@@ -39,6 +51,7 @@ typedef struct {
     uint16_t clock_timeout_sec;   // idle seconds before standby clock, 0 = off
     uint16_t screen_timeout_sec;  // idle seconds before screen off, 0 = never
     int8_t tz_offset;             // local time UTC offset in hours, -12..14
+    uint8_t display_flags;        // DISP_FLAG_* bitmask (what the OLED shows)
     uint8_t account_count;
     account_t accounts[MAX_ACCOUNTS];
 } settings_t;

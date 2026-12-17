@@ -26,6 +26,7 @@ static void load_locked(void)
     s_settings.clock_timeout_sec = 30;
     s_settings.screen_timeout_sec = 0;
     s_settings.tz_offset = 8;
+    s_settings.display_flags = DISP_FLAG_DEFAULT;
 
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
@@ -77,6 +78,12 @@ static void load_locked(void)
     if (nvs_get_i8(h, "tz", &tz) == ESP_OK && tz >= -12 && tz <= 14) {
         s_settings.tz_offset = tz;
     }
+    if (nvs_get_u8(h, "disp", &u8) == ESP_OK) {
+        s_settings.display_flags = (uint8_t)(u8 & DISP_FLAG_ALL);
+        if (!(s_settings.display_flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
+            s_settings.display_flags |= DISP_FLAG_ROLLING;
+        }
+    }
 
     // Accounts are stored as a compact blob: type(1) + name(24) + key(160).
     uint8_t cnt = 0;
@@ -126,6 +133,7 @@ static bool save_locked(void)
     nvs_set_u16(h, "clk_to", s_settings.clock_timeout_sec);
     nvs_set_u16(h, "scr_to", s_settings.screen_timeout_sec);
     nvs_set_i8(h, "tz", s_settings.tz_offset);
+    nvs_set_u8(h, "disp", s_settings.display_flags);
     nvs_set_u8(h, "acount", s_settings.account_count);
     nvs_set_blob(h, "accs", s_settings.accounts, sizeof(s_settings.accounts));
     // drop legacy key once accounts are stored

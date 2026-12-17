@@ -22,6 +22,7 @@
 #include "led.h"
 #include "usage.h"
 #include "ui.h"
+#include "face.h"
 #include "web.h"
 
 static const char *TAG = "main";
@@ -267,20 +268,24 @@ static void portal_run(void)
 // Minimum history span (seconds) before a depletion prediction is shown.
 #define TREND_MIN_SPAN_SEC 60
 
-typedef enum { PAGE_SUMMARY = 0, PAGE_USAGE, PAGE_TREND } page_kind_t;
+typedef enum { PAGE_SUMMARY = 0, PAGE_FACE, PAGE_USAGE, PAGE_TREND } page_kind_t;
 typedef enum { DISP_PAGE = 0, DISP_CLOCK, DISP_OFF } disp_mode_t;
 
 static history_t s_hist[MAX_ACCOUNTS];
 
-static uint8_t total_pages(uint8_t count)
+static uint8_t total_pages(uint8_t count, uint8_t flags)
 {
     if (count == 0) return 0;
-    return (uint8_t)((count >= 2 ? 1 : 0) + count * 2);
+    uint8_t per = (uint8_t)(1 + ((flags & DISP_FLAG_TREND) ? 1 : 0));
+    uint8_t p = (uint8_t)(count * per);
+    if (count >= 2 && (flags & DISP_FLAG_OVERVIEW)) p++;
+    if (flags & DISP_FLAG_FACE) p++;
+    return p;
 }
 
-static void resolve_page(uint8_t p, uint8_t count, page_kind_t *kind, uint8_t *acc)
+static void resolve_page(uint8_t p, uint8_t count, uint8_t flags, page_kind_t *kind, uint8_t *acc)
 {
-    if (count >= 2) {
+    if (count >= 2 && (flags & DISP_FLAG_OVERVIEW)) {
         if (p == 0) {
             *kind = PAGE_SUMMARY;
             *acc = 0;
@@ -288,8 +293,50 @@ static void resolve_page(uint8_t p, uint8_t count, page_kind_t *kind, uint8_t *a
         }
         p--;
     }
-    *acc = (uint8_t)(p / 2);
-    *kind = ((p % 2) == 0) ? PAGE_USAGE : PAGE_TREND;
+    if (flags & DISP_FLAG_FACE) {
+        if (p == 0) {
+            *kind = PAGE_FACE;
+            *acc = 0;
+            return;
+        }
+        p--;
+    }
+    uint8_t per = (uint8_t)(1 + ((flags & DISP_FLAG_TREND) ? 1 : 0));
+    *acc = (uint8_t)(p / per);
+    *kind = (per == 2 && (p % 2) == 1) ? PAGE_TREND : PAGE_USAGE;
+}
+
+// Mascot mood from the worst account state.
+static uint8_t compute_face_mood(const settings_t *cfg, const account_result_t *results)
+{
+    bool any_valid = false;
+    bool any_err = false;
+    int worst = 0;  // 0 ok, 1 warn, 2 bad
+    for (uint8_t i = 0; i < cfg->account_count; i++) {
+        const account_result_t *r = &results[i];
+        if (r->err != USAGE_OK) {
+            any_err = true;
+            continue;
+        }
+        any_valid = true;
+        if (cfg->accounts[i].type == ACC_TYPE_DEEPSEEK) {
+            if (!r->ds_available) worst = 2;
+            else if (r->ds_total <= 10.0 && worst < 1) worst = 1;
+        } else {
+            int p = r->rolling.percent;
+            if (r->weekly.percent > p) p = r->weekly.percent;
+            if (r->monthly.percent > p) p = r->monthly.percent;
+            bool limited = r->rolling.limited || r->weekly.limited || r->monthly.limited;
+            if (limited || p >= 90) worst = 2;
+            else if (p >= 75 && worst < 1) worst = 1;
+        }
+    }
+    if (cfg->account_count == 0) return FACE_IDLE;
+    if (!any_valid) return any_err ? FACE_DIZZY : FACE_IDLE;
+    if (worst >= 2) return FACE_STRESSED;
+    if (worst == 1) return FACE_WORRIED;
+    if (any_err) return FACE_WORRIED;
+    return FACE_HAPPY;
 }
 
 static void hist_push(history_t *h, int32_t value, uint32_t ts)
@@ -467,26 +514,29 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
         ui_message_screen(lang, UI_MSG_NO_NETWORK, cfg->ssid);
         return;
     }
-    uint8_t tp = total_pages(cfg->account_count);
+    uint8_t flags = cfg->display_flags;
+    uint8_t tp = total_pages(cfg->account_count, flags);
     if (tp == 0) return;
     if (page >= tp) page = 0;
 
     page_kind_t kind;
     uint8_t ai;
-    resolve_page(page, cfg->account_count, &kind, &ai);
+    resolve_page(page, cfg->account_count, flags, &kind, &ai);
 
     if (animate) display_alt_begin();
     if (kind == PAGE_SUMMARY) {
         ui_summary_screen(lang, cfg, results, page, tp);
+    } else if (kind == PAGE_FACE) {
+        face_render(now_ms(), compute_face_mood(cfg, results));
     } else {
         const account_t *acc = &cfg->accounts[ai];
         const account_result_t *r = &results[ai];
         if (kind == PAGE_USAGE) {
             if (r->err == USAGE_OK) {
                 if (acc->type == ACC_TYPE_DEEPSEEK) {
-                    ui_deepseek_screen(lang, acc->name, page, tp, r);
+                    ui_deepseek_screen(lang, acc->name, page, tp, r, flags);
                 } else {
-                    ui_usage_screen(lang, acc->name, page, tp, r);
+                    ui_usage_screen(lang, acc->name, page, tp, r, flags);
                 }
             } else {
                 ui_error_from_usage(lang, acc->name, page, tp, r);
@@ -542,7 +592,7 @@ static void monitor_loop(void)
         settings_get(&cfg);
         uint8_t lang = cfg.lang;
         uint8_t count = cfg.account_count;
-        uint8_t tp = total_pages(count);
+        uint8_t tp = total_pages(count, cfg.display_flags);
 
         if (cfg.screen_contrast != applied_contrast) {
             applied_contrast = cfg.screen_contrast;
@@ -729,7 +779,15 @@ static void monitor_loop(void)
                 if (last_render == 0) last_render = 1;
             }
         } else if (disp == DISP_PAGE) {
-            if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
+            // The mascot page animates at ~12 fps; other pages refresh once per second.
+            uint32_t period = 1000;
+            if (count > 0 && net) {
+                page_kind_t pk;
+                uint8_t pai;
+                resolve_page(page, count, cfg.display_flags, &pk, &pai);
+                if (pk == PAGE_FACE) period = 80;
+            }
+            if (last_render == 0 || (uint32_t)(now - last_render) >= period) {
                 render_page(lang, &cfg, results, page, net, animate_next);
                 animate_next = false;
                 last_render = now_ms();

@@ -44,13 +44,14 @@ void ui_clock_screen(int tz_offset, const char *summary);
 void ui_summary_screen(uint8_t lang, const settings_t *cfg, const account_result_t *results,
                        uint8_t page_no, uint8_t page_total);
 
-// OpenCode Go page: account title strip + three meters (5h, weekly, monthly).
+// OpenCode Go page: account title strip + selected meter rows (DISP_FLAG_ROLLING/
+// WEEKLY/MONTHLY; rows are vertically centred when fewer than three are enabled).
 void ui_usage_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
-                     const account_result_t *u);
+                     const account_result_t *u, uint8_t display_flags);
 
-// DeepSeek page: account title strip + total balance and granted/topped-up split.
+// DeepSeek page: account title strip + total balance and optional granted/topped-up split.
 void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
-                        const account_result_t *u);
+                        const account_result_t *u, uint8_t display_flags);
 
 // Trend page: sparkline, current value and depletion prediction.
 void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,

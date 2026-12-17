@@ -59,6 +59,9 @@
   .accRow input, .accRow select { margin-top: 8px; padding: 9px 10px; font-size: 14px; }
   .accRow .inline { margin-top: 0; }
   .hint { font-size: 11px; color: var(--muted); margin-top: 5px; word-break: break-all; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 8px; }
+  .checks label { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 500; font-size: 13px; }
+  .checks input[type=checkbox] { width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); flex: none; }
   .ledcol { margin-top: 8px; }
   .ledcol label { margin: 0 0 4px; font-weight: 500; color: var(--muted); font-size: 12px; }
   input[type=range] { padding: 0; border: none; box-shadow: none; background: transparent; accent-color: var(--primary); }
@@ -132,6 +135,17 @@
 
     <label for="tzOffset">待机时钟时区（UTC 偏移小时）</label>
     <input type="number" id="tzOffset" min="-12" max="14" step="1" value="8">
+
+    <label>显示内容（OLED 页面与字段）</label>
+    <div class="checks">
+      <label><input type="checkbox" id="dcOverview" checked> 汇总页</label>
+      <label><input type="checkbox" id="dcFace" checked> 表情页</label>
+      <label><input type="checkbox" id="dcTrend" checked> 趋势页</label>
+      <label><input type="checkbox" id="dcRolling" checked> 5 小时窗口</label>
+      <label><input type="checkbox" id="dcWeekly" checked> 每周</label>
+      <label><input type="checkbox" id="dcMonthly" checked> 每月</label>
+      <label><input type="checkbox" id="dcDsb" checked> 赠金/充值明细</label>
+    </div>
 
     <button type="submit" id="saveBtn">保存并立即生效</button>
     <div class="msg" id="msg"></div>
@@ -246,6 +260,15 @@ function applyStatus(s) {
     $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
     $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
     $('tzOffset').value = sc.tz === undefined ? 8 : sc.tz;
+    const dp = s.display || {};
+    const cb = (id, v, def) => { $(id).checked = (v === undefined) ? def : !!v; };
+    cb('dcOverview', dp.overview, true);
+    cb('dcFace', dp.face, true);
+    cb('dcTrend', dp.trend, true);
+    cb('dcRolling', dp.rolling, true);
+    cb('dcWeekly', dp.weekly, true);
+    cb('dcMonthly', dp.monthly, true);
+    cb('dcDsb', dp.ds_breakdown, true);
     accts = accounts.map((a, i) => ({ type: a.type, name: a.name, key_hint: a.key_hint, old: i }));
     if (accts.length === 0) accts.push({ type: 'opencode', name: '', key_hint: '', old: null });
     renderEditor();
@@ -338,6 +361,15 @@ $('cfg').addEventListener('submit', async (e) => {
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
       off: Math.max(0, Number($('scrTimeout').value) || 0),
       tz: Number($('tzOffset').value) || 0,
+    },
+    display: {
+      overview: $('dcOverview').checked,
+      face: $('dcFace').checked,
+      trend: $('dcTrend').checked,
+      rolling: $('dcRolling').checked,
+      weekly: $('dcWeekly').checked,
+      monthly: $('dcMonthly').checked,
+      ds_breakdown: $('dcDsb').checked,
     },
     accounts: accounts,
   };

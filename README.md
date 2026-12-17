@@ -45,8 +45,19 @@
     否则 `不会耗尽`（`OK BEFORE RESET`）；已用尽时显示 `3d4h后重置`（`RESETS IN 3d4h`）；样本不足显示 `--`；
   - DeepSeek：按余额下降速率外推，显示 `50m0s后耗尽`（`EMPTY IN 50m0s`）、未下降显示 `不会耗尽`（`STABLE`）、
     不可用显示 `不可用`（`UNAVAILABLE`）；样本不足显示 `--`。预测要求至少 2 个样本、时间跨度 ≥ 60 秒且已对时。
+- **表情页（Mochi 风格吉祥物，自有渲染器，不使用 RoboEyes）**：全屏 128×64 表情动画页，按当前状态切换 6 种情绪，
+  每种情绪还有随机小动作，约 12fps 实时动画：
+  - `开心`（全部正常）：眨眼、眼睛左顾右盼、随机切换 `^_^` 笑眼 / 单眼 wink / 张嘴弹跳 / 星星眼 + 腮红；
+  - `好奇/平静`（无数据）：瞳孔游走、偶尔小圆嘴；
+  - `担心`（用量 ≥75% 或余额 ≤10）：八字眉 + 撇嘴 + 下滑汗珠，偶尔发抖；
+  - `紧张`（≥90% / 限流 / 余额不可用）：怒眉 + 眯眼或 `><` 眼 + 左右抖动；
+  - `晕头转向`（请求出错）：`><` 眼 + 波浪嘴 + 晃动；
+  - `睡着`（断网或无账号）：闭眼弧线 + 上飘的 `z`。
+- **显示内容网页可配置**：见下方「显示内容」开关——汇总页、表情页、趋势页、OpenCode 三个窗口行（可单独显示/隐藏，
+  行数减少时自动垂直居中）、DeepSeek 赠金/充值明细均可独立开关。
 - **多账号与轮换**：
-  - 页面表：`汇总页（仅 ≥2 个账号）` + 每个账号 `用量页` + `趋势页`；按「OLED 轮换间隔」（默认 10 秒，5–120）自动切换；
+  - 页面表：`汇总页（≥2 个账号且开启时）` + `表情页（开启时）` + 每个账号 `用量页` +
+    `趋势页（开启时）`；按「OLED 轮换间隔」（默认 10 秒，5–120）自动切换；
   - 切页时带**横向滑动动画**（约 6 帧 / 250ms：旧页向左滑出，新页从左缘开始自右滑入，
     利用双帧缓冲 + 离屏缓冲合成，逐帧刷新 I2C）；
   - 短按 BOOT：立即切到下一页（带滑动动画）并**暂停自动轮播**；最后一次按键 30 秒后自动恢复轮播；
@@ -80,6 +91,8 @@
     - 界面语言（中文 / English），切换后页面立即以新语言重载
     - 板载 LED：模式（状态指示 / 关闭 / 红色常亮 / 绿色常亮 / 多色闪烁）、亮度
     - 屏幕：对比度（20–255）、待机时钟超时（0–3600 秒）、息屏超时（0–3600 秒）、待机时钟时区（UTC -12..14）
+    - 显示内容：汇总页 / 表情页 / 趋势页 / OpenCode 的 5 小时、每周、每月行 / DeepSeek 赠金充值明细（复选框，
+      至少保留一个 OpenCode 窗口行）
     - 保存后**无需重启**：写入 NVS 后主循环立刻按新配置重新抓取全部账号并刷新 OLED
 - **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言、LED、屏幕参数（明文存储，请勿用于共享设备）。
   旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。
@@ -98,7 +111,7 @@ idf.py build
 idf.py -p /dev/cu.usbmodem* flash monitor
 ```
 
-生成物：`build/esp32-quota-monitor.bin`（约 1.05 MB，单应用分区 1.5 MB，剩余约 32%）。
+生成物：`build/esp32-quota-monitor.bin`（约 1.06 MB，单应用分区 1.5 MB，剩余约 31%）。
 
 `sdkconfig.defaults` 关键配置：4MB Flash、USB-Serial-JTAG 控制台、主任务栈 12 KB（TLS 握手）、
 完整证书包（HTTPS）、SNTP 3 个服务器、尺寸优化。
@@ -131,6 +144,7 @@ main/
   usage.c/.h        通用 HTTPS GET + cJSON：OpenCode Go 用量解析、DeepSeek 余额解析
   ui.c/.h           OLED 界面：标题条、汇总页、OpenCode 页、DeepSeek 页、趋势页（sparkline+预测）、
                     待机时钟、账号错误页、消息页、配网页
+  face.c/.h         表情页程序化渲染器（6 种情绪 + 随机动作，128×64 1bpp，无第三方库）
   web.c/.h          HTTP 服务器（/、/status、/scan、/save）、Captive DNS、账号结果缓存
   www/portal_zh.html / portal_en.html  配网页（仅 WiFi，AP 模式 / 下返回）
   www/index_zh.html  / index_en.html   监视器设置页（多账号状态 + 账号编辑 + LED/轮换/刷新/语言设置）
@@ -169,6 +183,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
   "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
+  "display": { "overview": true, "face": true, "trend": true,
+               "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
     { "type": "deepseek", "name": "DeepSeek", "key": "sk-...", "old": null }
@@ -180,7 +196,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 `old` 为 `null` 时必须提供 `key`，否则该条被忽略。最多 6 个账号，名称仅保留可打印 ASCII。
 `led.mode` 取值 `status` / `off` / `red` / `green` / `rainbow`，`brightness` 为 5–100。
 `screen`：`contrast` 20–255，`clock` / `off` 为 0–3600 秒（0 表示关闭/不熄屏），`tz` 为 UTC 偏移小时（-12..14）。
-只修改 LED、屏幕参数或语言时不会重置已抓取的账号数据（不会触发额外请求）；网页保存会唤醒屏幕并重置空闲计时。
+`display`：各布尔开关控制 OLED 页面与字段；若 `rolling/weekly/monthly` 全为 false，会自动强制开启 `rolling`。
+只修改 LED、屏幕、显示内容或语言时不会重置已抓取的账号数据（不会触发额外请求）；网页保存会唤醒屏幕并重置空闲计时。
 
 **`GET /status` 响应示例**
 
@@ -190,6 +207,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
   "led": { "mode": "red", "brightness": 50 },
   "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
+  "display": { "overview": true, "face": true, "trend": true,
+               "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",
       "state": { "err": 0, "http": 200, "age": 12,

@@ -284,6 +284,15 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(scr, "off", cfg.screen_timeout_sec);
     cJSON_AddNumberToObject(scr, "tz", cfg.tz_offset);
 
+    cJSON *disp = cJSON_AddObjectToObject(root, "display");
+    cJSON_AddBoolToObject(disp, "overview", (cfg.display_flags & DISP_FLAG_OVERVIEW) != 0);
+    cJSON_AddBoolToObject(disp, "trend", (cfg.display_flags & DISP_FLAG_TREND) != 0);
+    cJSON_AddBoolToObject(disp, "rolling", (cfg.display_flags & DISP_FLAG_ROLLING) != 0);
+    cJSON_AddBoolToObject(disp, "weekly", (cfg.display_flags & DISP_FLAG_WEEKLY) != 0);
+    cJSON_AddBoolToObject(disp, "monthly", (cfg.display_flags & DISP_FLAG_MONTHLY) != 0);
+    cJSON_AddBoolToObject(disp, "ds_breakdown", (cfg.display_flags & DISP_FLAG_DS_BREAK) != 0);
+    cJSON_AddBoolToObject(disp, "face", (cfg.display_flags & DISP_FLAG_FACE) != 0);
+
     cJSON *arr = cJSON_AddArrayToObject(root, "accounts");
     for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
         cJSON *o = cJSON_CreateObject();
@@ -544,6 +553,29 @@ static esp_err_t save_handler(httpd_req_t *req)
                     if (br > 100) br = 100;
                     cfg.led_brightness = (uint8_t)br;
                 }
+            }
+
+            const cJSON *jdisp = cJSON_GetObjectItemCaseSensitive(root, "display");
+            if (cJSON_IsObject(jdisp)) {
+                uint8_t flags = 0;
+                static const struct { const char *key; uint8_t bit; } kDispMap[] = {
+                    { "overview", DISP_FLAG_OVERVIEW },
+                    { "trend", DISP_FLAG_TREND },
+                    { "rolling", DISP_FLAG_ROLLING },
+                    { "weekly", DISP_FLAG_WEEKLY },
+                    { "monthly", DISP_FLAG_MONTHLY },
+                    { "ds_breakdown", DISP_FLAG_DS_BREAK },
+                    { "face", DISP_FLAG_FACE },
+                };
+                for (size_t k = 0; k < sizeof(kDispMap) / sizeof(kDispMap[0]); k++) {
+                    const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jdisp, kDispMap[k].key);
+                    if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) flags |= kDispMap[k].bit;
+                }
+                // At least one OpenCode meter row must stay enabled.
+                if (!(flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
+                    flags |= DISP_FLAG_ROLLING;
+                }
+                cfg.display_flags = flags;
             }
 
             const cJSON *jscr = cJSON_GetObjectItemCaseSensitive(root, "screen");

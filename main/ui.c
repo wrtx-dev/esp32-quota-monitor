@@ -324,25 +324,26 @@ void ui_summary_screen(uint8_t lang, const settings_t *cfg, const account_result
 // OpenCode Go page
 // ---------------------------------------------------------------------------
 
-static int draw_row_label(uint8_t lang, int row, int y)
+// meter_id: 0 = 5-hour window, 1 = weekly, 2 = monthly
+static int draw_row_label(uint8_t lang, int meter_id, int y)
 {
     static const char *kZh[] = { "5时", "本周", "本月" };
     static const char *kEn[] = { "5H", "WEEK", "MONTH" };
     if (lang == LANG_ZH) {
-        if (row == 0) {
+        if (meter_id == 0) {
             int w = display_text_ascii_12(0, y + 4, "5");
             display_text_cjk(w + 1, y, "时");
             return w + 1 + FONT_CJK_SIZE;
         }
-        return display_text_cjk(0, y, kZh[row]);
+        return display_text_cjk(0, y, kZh[meter_id]);
     }
-    display_text_ascii(0, y + 4, kEn[row], 1);
-    return display_ascii_width(kEn[row], 1);
+    display_text_ascii(0, y + 4, kEn[meter_id], 1);
+    return display_ascii_width(kEn[meter_id], 1);
 }
 
-static void draw_meter_row(uint8_t lang, int row, int y, const usage_meter_t *m)
+static void draw_meter_row(uint8_t lang, int meter_id, int y, const usage_meter_t *m)
 {
-    int label_end = draw_row_label(lang, row, y);
+    int label_end = draw_row_label(lang, meter_id, y);
 
     char pct[8];
     snprintf(pct, sizeof(pct), "%d%%", m->percent);
@@ -393,20 +394,29 @@ static bool draw_limit_screen(uint8_t lang, const account_result_t *u)
     return true;
 }
 
-// Rows occupy 19px each with the 8px header strip on top: 7 + 3 * 19 = 64.
-#define ROW0_Y 7
-#define ROW1_Y 26
-#define ROW2_Y 45
-
+// Rows occupy 19px each inside the 57px area below the 8px header strip.
 void ui_usage_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
-                     const account_result_t *u)
+                     const account_result_t *u, uint8_t display_flags)
 {
     display_clear();
     draw_page_header(title, page_no, page_total);
-    if (!draw_limit_screen(lang, u)) {
-        draw_meter_row(lang, 0, ROW0_Y, &u->rolling);
-        draw_meter_row(lang, 1, ROW1_Y, &u->weekly);
-        draw_meter_row(lang, 2, ROW2_Y, &u->monthly);
+    if (draw_limit_screen(lang, u)) {
+        display_flush();
+        return;
+    }
+
+    int ids[3];
+    int n = 0;
+    if (display_flags & DISP_FLAG_ROLLING) ids[n++] = 0;
+    if (display_flags & DISP_FLAG_WEEKLY) ids[n++] = 1;
+    if (display_flags & DISP_FLAG_MONTHLY) ids[n++] = 2;
+    if (n == 0) {
+        ids[0] = 0; ids[1] = 1; ids[2] = 2; n = 3;
+    }
+    const usage_meter_t *ms[3] = { &u->rolling, &u->weekly, &u->monthly };
+    int y0 = 7 + (57 - n * 19) / 2;  // 57px available below the header strip
+    for (int i = 0; i < n; i++) {
+        draw_meter_row(lang, ids[i], y0 + i * 19, ms[ids[i]]);
     }
     display_flush();
 }
@@ -428,13 +438,16 @@ static void draw_ds_row(uint8_t lang, int y, const char *zh, const char *en, dou
 }
 
 void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
-                        const account_result_t *u)
+                        const account_result_t *u, uint8_t display_flags)
 {
     display_clear();
     draw_page_header(title, page_no, page_total);
 
+    bool show_break = (display_flags & DISP_FLAG_DS_BREAK) != 0;
+    int y_amt = show_break ? 10 : 24;
+
     if (!u->ds_available) {
-        display_text_ascii_centered(20, "UNAVAILABLE", 1);
+        display_text_ascii_centered(show_break ? 20 : 28, "UNAVAILABLE", 1);
     } else {
         char amt[24];
         snprintf(amt, sizeof(amt), "%.2f", u->ds_total);
@@ -450,12 +463,14 @@ void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_
         int total_w = amt_w + gap + cur_w;
         int x0 = (OLED_WIDTH - total_w) / 2;
         if (x0 < 0) x0 = 0;
-        display_text_ascii(x0, 10, amt, scale);
-        display_text_ascii(x0 + amt_w + gap, 14, cur, 1);
+        display_text_ascii(x0, y_amt, amt, scale);
+        display_text_ascii(x0 + amt_w + gap, y_amt + 4, cur, 1);
     }
 
-    draw_ds_row(lang, 31, "赠金", "GRANT", u->ds_granted);
-    draw_ds_row(lang, 47, "充值", "TOPUP", u->ds_topped);
+    if (show_break) {
+        draw_ds_row(lang, 31, "赠金", "GRANT", u->ds_granted);
+        draw_ds_row(lang, 47, "充值", "TOPUP", u->ds_topped);
+    }
     display_flush();
 }
 

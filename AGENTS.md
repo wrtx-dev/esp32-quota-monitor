@@ -43,6 +43,7 @@
 | `main/led.c/.h` | WS2812（RMT copy encoder）底层输出 |
 | `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |
 | `main/ui.c/.h` | OLED 各页面：标题条、汇总页、OpenCode 页、限额用尽页、DeepSeek 页、趋势页（sparkline+预测）、待机时钟、错误页、消息页、配网页 |
+| `main/face.c/.h` | 表情页程序化渲染器：6 种情绪 + 随机动作，128×64 1bpp，纯自有绘制（禁止引入 RoboEyes 等第三方眼库） |
 | `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`）、Captive DNS、账号结果快照 |
 | `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
 | `main/www/index_{zh,en}.html` | STA 设置页（多账号状态 + 账号编辑 + LED/间隔/语言），通过 EMBED_TXTFILES 嵌入 |
@@ -76,7 +77,9 @@
 - **墨迹边界（排版必须遵守）**：`tools/gen_fonts.py` 强制中文 16×16 字形的墨迹落在单元内第 1..14 行/列（四周至少 1px 空白）；8×8 英文字母/数字墨迹占行 0..6，带下伸部的字母（g/j/p/q/y）到行 7，因此标题条账号名统一转为大写绘制（`draw_page_header`），保证只占行 0..6；12px 英文数字墨迹占单元行 0..10（下伸部到行 11）。
 - 页面墨迹行号约定（各元素之间至少留 1 行空白）：标题条 0..6；用量三行 y=7/26/45（标签墨迹 y+1..y+14，进度条 y+16..y+18）；限额页标题框 y=10（英文 12px y=13）、倒计时 y=27、`后重置` 框 y=45（英文 8px y=50）；消息页 `OPENCODE GO` y=4、标题框 y=22、副标题 y=48；账号错误页标题框 y=22、副标题 y=48；配网页 `OPENCODE GO` y=2、标题框 y=15（英文 y=18）、信息行 y=36/45/54；DeepSeek 页金额 y=10、明细行框 y=31/47；汇总页行 y=8 起每行 9px（最多 6 行，值右对齐）；趋势页图框 (1,9,126,26)、绘图区 x=4..123/y=11..32、当前值 12px y=36、预测行框 y=48（中英混排 12/16px，超宽时自动降为 8px ASCII）；待机时钟日期 y=4、24px 时间 y=16、分隔线 y=39、摘要 y=46。
 - 中英混排辅助 `draw_mixed_centered()`：ASCII 用 12px、CJK 用 16px，总宽 > 126 时 ASCII 降为 8px（y+8 对齐基线）。
-- 页面表（`main.c`）：`total_pages = (count >= 2 ? 1 : 0) + count * 2`；`resolve_page()` 把逻辑页号解析为 `PAGE_SUMMARY` / `PAGE_USAGE` / `PAGE_TREND`。汇总页仅账号数 ≥ 2 时存在；`OVERVIEW` 标题条为 ASCII。
+- 页面表（`main.c`）：`total_pages(count, flags)` = `[汇总页(≥2账号且 DISP_FLAG_OVERVIEW)] + [表情页(DISP_FLAG_FACE)] + 每账号 [用量页 + (DISP_FLAG_TREND ? 趋势页 : 0)]`；`resolve_page()` 按同一顺序解析为 `PAGE_SUMMARY` / `PAGE_FACE` / `PAGE_USAGE` / `PAGE_TREND`。账号数恒 ≥1 时页数 ≥1；页数 >1 时短按翻页。`OVERVIEW` 标题条为 ASCII。
+- 显示内容开关（`display_flags`）：`DISP_FLAG_OVERVIEW/TREND/FACE` 控制页面存在与否；`DISP_FLAG_ROLLING/WEEKLY/MONTHLY` 控制 OpenCode 页显示哪些行（`ui_usage_screen` 动态选行，n 行时 `y0 = 7 + (57 - n*19)/2`，行距 19px）；`DISP_FLAG_DS_BREAK` 控制 DeepSeek 赠金/充值两行（关闭时金额垂直居中 y=24，不可用提示 y=28）。保存接口保证至少开启一个 OpenCode 窗口行（否则强制开启 rolling）。
+- 表情页（`face.c`）：`face_render(t_ms, mood)` 清屏→绘制→`display_flush()`，在 `render_page()` 中 `PAGE_FACE` 分支调用；主循环对当前页为 `PAGE_FACE` 时把渲染周期从 1000ms 改为 80ms（约 12fps），其他页仍 1s。`compute_face_mood()` 在 `main.c`：无有效数据且出错→`FACE_DIZZY`、无数据→`FACE_IDLE`、最差≥90%/限流/余额不可用→`FACE_STRESSED`、≥75%或余额≤10或存在错误→`FACE_WORRIED`、否则 `FACE_HAPPY`。动画全部由 `t_ms` 伪随机驱动（眨眼、瞳孔扫视、3.6s 周期的 1.2s 变化姿态、抖动/汗珠/zzz）。**不要引入 RoboEyes 或其它第三方眼库**；表情页无标题条（全屏 128×64）。
 - 待机/息屏：`DISP_PAGE` / `DISP_CLOCK` / `DISP_OFF`。空闲时间以最后一次 BOOT 按键、网页保存或唤醒时刻起算；`screen_timeout_sec` 优先于 `clock_timeout_sec`；息屏用 `display_set_power(false)`（`0xAE`），期间跳过页面渲染但抓取/LED 继续；进入/离开时钟或息屏时强制重绘，返回 `DISP_PAGE` 时重置轮换计时；唤醒按键不翻页。对比度用 `display_set_contrast()`，配置变化时应用。
 - 趋势数据：`history_t`（每账号 36 个 `hist_sample_t`，main.c 静态数组 `s_hist`，随配置重置清空）；成功抓取时记录：OpenCode 为三窗口最大百分比 ×100，DeepSeek 为余额（分）；`ts` 仅在 SNTP 对时后写入（≥1.7e9），预测要求 ≥2 样本且跨度 ≥ `TREND_MIN_SPAN_SEC`（60s）。
 - 中文：16×16 子集 `font_cjk`（bit15 为最左列），只包含界面实际用到的字。
@@ -89,7 +92,7 @@
 - 失败时保留旧的 `valid` 数据但写入 `err/http_status/fetched_at`；单个账号失败后整个周期 15 秒重试。
 
 ### 配置与 NVS（`settings.c`）
-- 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `screen_contrast` / `clock_timeout_sec` / `screen_timeout_sec` / `tz_offset` / `account_count` / `accounts[6]`。
+- 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `screen_contrast` / `clock_timeout_sec` / `screen_timeout_sec` / `tz_offset` / `display_flags`（`DISP_FLAG_*` 位掩码，NVS 键 `disp`，默认全开 0x7F）/ `account_count` / `accounts[6]`。
 - 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`）→ 中英文 `index_*.html` → `README.md` / `README_EN.md` / 本文件。
 - 账号整块以 blob 存取；保留旧单 Key（NVS 键 `key`）迁移为第一个 OpenCode 账号的逻辑。
 - API Key 明文存于 NVS，但**不得回传给网页**：只返回 `key_hint`，编辑时用 `old` 下标沿用旧 Key。
@@ -104,7 +107,7 @@
 - 四份页面：`portal_{zh,en}.html`（AP 配网，仅 WiFi）与 `index_{zh,en}.html`（STA 监视器设置）；中英文页面、内联 CSS/JS 必须成对同步修改。
 - `GET /` 依据当前模式与 `?lang=en|zh` 返回对应页面；`GET /status` 返回状态 JSON；`GET /scan` 扫描 WiFi；`POST /save`：
   - AP 模式：`application/x-www-form-urlencoded` 表单 `ssid, pass` → 保存后约 1.2 秒重启；
-  - STA 模式：JSON `{refresh, rotate, lang, led:{mode, brightness}, screen:{contrast, clock, off, tz}, accounts:[{type,name,key,old}]}` → 立即生效不重启；`key` 为空且 `old` 有效时沿用旧 Key，`old:null` 时必须提供 `key`。
+  - STA 模式：JSON `{refresh, rotate, lang, led:{mode, brightness}, screen:{contrast, clock, off, tz}, display:{overview, trend, rolling, weekly, monthly, ds_breakdown, face}, accounts:[{type,name,key,old}]}` → 立即生效不重启；`key` 为空且 `old` 有效时沿用旧 Key，`old:null` 时必须提供 `key`；`display` 全关时强制开启 `rolling`。
 - Captive DNS 对任意 A 查询返回 AP IP；404 处理在 AP 模式下跳转 `http://192.168.4.1/`，STA 模式跳转 `/`。
 - 页面只使用相对路径 `fetch`，不引入外部 CDN/字体/脚本（设备离线可用）。
 

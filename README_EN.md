@@ -50,9 +50,20 @@ Pinout (same wiring as the Arduino robot-eyes board):
   - DeepSeek: extrapolates from the balance drop rate — `EMPTY IN 50m0s` (`50m0s后耗尽`), `STABLE` (`不会耗尽`)
     when not decreasing, `UNAVAILABLE` (`不可用`) when unusable, `--` with too few samples. Prediction needs at
     least 2 samples spanning ≥ 60 seconds with a synced clock.
+- **Mascot face page (Mochi-style, own renderer — no RoboEyes library)**: a full-screen 128×64 animated face with
+  6 moods mapped from the current state and lively random variations at ~12 fps:
+  - `happy` (all good): blinking, wandering pupils, random `^_^` eyes / wink / open-mouth bounce / star eyes + blush;
+  - `curious/idle` (no data): wandering pupils, occasional small "o" mouth;
+  - `worried` (usage ≥ 75% or balance ≤ 10): worried brows, frown, dripping sweat drop, occasional shiver;
+  - `stressed` (≥ 90% / rate-limited / balance unavailable): angry brows, squinting or `><` eyes, shaking;
+  - `dizzy` (request errors): `><` eyes, wavy mouth, wobble;
+  - `sleepy` (offline or no accounts): closed arcs, floating `z`s.
+- **Display content is web-configurable**: see the "Display content" switches — overview page, mascot face, trend
+  page, each OpenCode meter row (shown/hidden independently; rows are vertically centred when fewer are enabled)
+  and the DeepSeek granted/topped-up rows can all be toggled.
 - **Multiple accounts & rotation**:
-  - page table: `overview page (only with ≥ 2 accounts)` + `usage page` + `trend page` per account;
-    auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
+  - page table: `overview page (with ≥ 2 accounts, when enabled)` + `mascot face (when enabled)` + per account
+    `usage page` + `trend page (when enabled)`; auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
   - page changes use a **horizontal slide animation** (~6 frames / 250 ms: the old page slides out left while the
     new page enters from the right starting with its left edge; composed from a framebuffer + off-screen buffer and
     flushed to I2C frame by frame);
@@ -95,6 +106,8 @@ Pinout (same wiring as the Arduino robot-eyes board):
     - onboard LED: mode (status / off / steady red / steady green / multi-colour blink) and brightness
     - screen: contrast (20–255), standby clock timeout (0–3600 s), screen-off timeout (0–3600 s),
       standby clock timezone (UTC -12..14)
+    - display content: overview / mascot face / trend page / OpenCode 5-hour, weekly, monthly rows /
+      DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
 - **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED and
@@ -115,7 +128,7 @@ idf.py build
 idf.py -p /dev/cu.usbmodem* flash monitor
 ```
 
-Output: `build/esp32-quota-monitor.bin` (~1.05 MB; single-app partition is 1.5 MB, ~32% free).
+Output: `build/esp32-quota-monitor.bin` (~1.06 MB; single-app partition is 1.5 MB, ~31% free).
 
 Key `sdkconfig.defaults` options: 4MB flash, USB-Serial-JTAG console, 12 KB main task stack (TLS handshake),
 full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
@@ -155,6 +168,7 @@ main/
   usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance
   ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
                     trend page (sparkline + prediction), standby clock, error page, message pages, setup page
+  face.c/.h         procedural mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
   web.c/.h          HTTP server (/ , /status, /scan, /save), captive DNS, per-account result cache
   www/portal_zh.html / portal_en.html  provisioning page (WiFi only, served at / in AP mode)
   www/index_zh.html  / index_en.html   monitor settings page (multi-account status + account editor + LED /
@@ -194,6 +208,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
   "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
+  "display": { "overview": true, "face": true, "trend": true,
+               "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
     { "type": "deepseek", "name": "DeepSeek", "key": "sk-...", "old": null }
@@ -206,8 +222,9 @@ is kept (the page never receives plaintext keys). When `old` is `null`, `key` is
 ignored. Up to 6 accounts; names keep printable ASCII characters only.
 `led.mode` is one of `status` / `off` / `red` / `green` / `rainbow`; `brightness` is 5–100.
 `screen`: `contrast` 20–255, `clock` / `off` 0–3600 s (0 disables), `tz` UTC offset hours (-12..14).
-Changing only the LED, screen or language does not reset fetched account data (no extra requests are triggered);
-saving from the web page wakes the screen and resets the idle timer.
+`display`: boolean switches for OLED pages and fields; if `rolling/weekly/monthly` are all false, `rolling` is forced on.
+Changing only the LED, screen, display or language does not reset fetched account data (no extra requests are
+triggered); saving from the web page wakes the screen and resets the idle timer.
 
 **`GET /status` response example**
 
@@ -217,6 +234,8 @@ saving from the web page wakes the screen and resets the idle timer.
   "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
   "led": { "mode": "red", "brightness": 50 },
   "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
+  "display": { "overview": true, "face": true, "trend": true,
+               "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",
       "state": { "err": 0, "http": 200, "age": 12,
