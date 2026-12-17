@@ -171,7 +171,7 @@
       <label><input type="checkbox" id="fcSleepy" checked> Sleepy</label>
       <label><input type="checkbox" id="fcRacing" checked> Racing pose (occasional in happy)</label>
     </div>
-    <div class="hint">Disabled expressions fall back to the closest enabled one; keep at least one. Visible when standby display is “Mascot face” or rotates the face.</div>
+    <div class="hint">In standby the face cycles through the enabled expressions every rotation interval (the current state picks the first one when entering standby; a single enabled expression stays fixed). Disabled moods fall back to the closest enabled one; keep at least one.</div>
 
     <button type="submit" id="saveBtn">Save &amp; apply now</button>
     <div class="msg" id="msg"></div>

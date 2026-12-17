@@ -395,7 +395,7 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.4.0</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.4.1</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -457,7 +457,7 @@ ZH_HOME = dict(
             <label><input type="checkbox" id="cfgFaceSleepy" checked> 睡着</label>
             <label><input type="checkbox" id="cfgFaceRacing" checked> 飙车彩蛋（开心时偶尔出现）</label>
           </div>
-          <p class="hint">未选中的表情在对应状态下会用最接近的已启用表情替代，至少保留一种；修改仅影响待机表情页。</p>
+          <p class="hint">待机时每「轮换间隔」在已启用的表情间循环切换（进入待机先按当前状态选择表情；只启用一种时保持该表情）；未启用的情绪用最接近的已启用表情替代，至少保留一种；修改仅影响待机表情页。</p>
           <p class="hint">以上内容只在浏览器本地打包并随固件写入设备，不会发送到本站或任何服务器。固件首次启动后导入 NVS 并擦除该分区；留空的项使用默认值或保持设备当前设置。不填任何内容也可以正常烧录（设备进入配网模式）。</p>
         </div>
       </details>
@@ -565,7 +565,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.4.0",
+                "softwareVersion": "1.4.1",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -748,7 +748,7 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.4.0</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.4.1</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -811,7 +811,7 @@ EN_HOME = dict(
             <label><input type="checkbox" id="cfgFaceSleepy" checked> Sleepy</label>
             <label><input type="checkbox" id="cfgFaceRacing" checked> Racing pose (occasional in happy)</label>
           </div>
-          <p class="hint">Disabled expressions fall back to the closest enabled one; keep at least one. Only affects the standby mascot face.</p>
+          <p class="hint">In standby the face cycles through the enabled expressions every rotation interval (the current state picks the first one; a single enabled expression stays fixed). Disabled moods fall back to the closest enabled one; keep at least one. Only affects the standby mascot face.</p>
           <p class="hint">Everything above is packed in your browser and written to the device together with the firmware — nothing is sent to this site or any server. The firmware imports it into NVS on first boot and erases the partition. Empty fields keep device defaults / current settings. You can also flash with nothing filled in (the device opens the setup hotspot).</p>
         </div>
       </details>
@@ -919,7 +919,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.4.0",
+                "softwareVersion": "1.4.1",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,

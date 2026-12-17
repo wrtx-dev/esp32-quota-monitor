@@ -456,6 +456,27 @@ static uint8_t pick_face_mood(uint8_t wanted, uint8_t mask)
     return wanted;
 }
 
+// Returns the next enabled expression in a fixed show order (used for the
+// standby expression rotation when several expressions are enabled).
+static uint8_t next_enabled_mood(uint8_t current, uint8_t mask)
+{
+    static const uint8_t order[6] = {
+        FACE_HAPPY, FACE_IDLE, FACE_WORRIED, FACE_STRESSED, FACE_DIZZY, FACE_SLEEPY,
+    };
+    int start = 0;
+    for (int i = 0; i < 6; i++) {
+        if (order[i] == current) {
+            start = i;
+            break;
+        }
+    }
+    for (int step = 1; step <= 6; step++) {
+        uint8_t m = order[(start + step) % 6];
+        if (mask & (1u << m)) return m;
+    }
+    return current;
+}
+
 // One-line summary for the standby clock: the most critical account.
 static void build_clock_summary(const settings_t *cfg, const account_result_t *results,
                                 bool net, char *out, size_t n)
@@ -596,6 +617,7 @@ static void monitor_loop(void)
     uint32_t last_manual = 0;
     disp_mode_t disp = DISP_PAGE;
     uint8_t standby_item = 0;      // 0 = clock, 1 = mascot face
+    uint8_t standby_face_mood = FACE_HAPPY;  // expression currently shown in standby
     uint32_t last_standby_rotate = 0;
     uint8_t applied_contrast = cfg.screen_contrast;
     settings_t prev;
@@ -724,6 +746,7 @@ static void monitor_loop(void)
                 animate_next = false;
             } else if (want == DISP_STANDBY) {
                 standby_item = (cfg.standby_mode == STANDBY_FACE) ? 1 : 0;
+                standby_face_mood = pick_face_mood(compute_face_mood(&cfg, results, net), cfg.face_mask);
                 last_standby_rotate = now;
                 animate_next = false;
             }
@@ -731,13 +754,28 @@ static void monitor_loop(void)
             last_render = 0;
         }
 
-        // Standby item rotation (clock <-> mascot face) when mode is BOTH.
-        if (disp == DISP_STANDBY && cfg.standby_mode == STANDBY_BOTH &&
+        // Standby rotation: clock <-> mascot face (BOTH mode) and expression
+        // rotation through the enabled expressions (FACE-only mode, or each time
+        // the face comes back in BOTH mode). The state-based mood is only used
+        // as the initial expression when entering standby.
+        if (disp == DISP_STANDBY && cfg.standby_mode != STANDBY_CLOCK &&
             (uint32_t)(now - last_standby_rotate) >= (uint32_t)cfg.rotate_sec * 1000) {
             last_standby_rotate = now;
-            standby_item ^= 1;
-            animate_next = true;
-            last_render = 0;
+            if (cfg.standby_mode == STANDBY_FACE) {
+                uint8_t next = next_enabled_mood(standby_face_mood, cfg.face_mask);
+                if (next != standby_face_mood) {
+                    standby_face_mood = next;
+                    animate_next = true;
+                }
+                last_render = 0;
+            } else if (cfg.standby_mode == STANDBY_BOTH) {
+                if (standby_item == 1) {
+                    standby_face_mood = next_enabled_mood(standby_face_mood, cfg.face_mask);
+                }
+                standby_item ^= 1;
+                animate_next = true;
+                last_render = 0;
+            }
         }
 
         // Auto rotation resumes after a quiet period following a manual page switch.
@@ -816,9 +854,7 @@ static void monitor_loop(void)
             if (last_render == 0 || (uint32_t)(now - last_render) >= period) {
                 if (animate_next) display_alt_begin();
                 if (show_face) {
-                    uint8_t wanted = compute_face_mood(&cfg, results, net);
-                    uint8_t mood = pick_face_mood(wanted, cfg.face_mask);
-                    face_render(now_ms(), mood, (cfg.face_mask & FACE_MASK_RACING) != 0);
+                    face_render(now_ms(), standby_face_mood, (cfg.face_mask & FACE_MASK_RACING) != 0);
                 } else {
                     char summary[32];
                     build_clock_summary(&cfg, results, net, summary, sizeof(summary));
