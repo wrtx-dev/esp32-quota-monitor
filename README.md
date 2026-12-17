@@ -1,0 +1,193 @@
+# OpenCode / DeepSeek 用量监视器（ESP32-C3 Zero）
+
+一个基于 ESP-IDF 的小型桌面监视器：在 0.96" SSD1306 OLED 上轮询显示多个数据源：
+
+- **OpenCode Go 订阅**：5 小时 / 每周 / 每月 三个额度窗口的已用百分比与重置倒计时
+- **DeepSeek 官方 API**：账户余额（总余额、赠金、充值余额，支持 CNY / USD）
+
+最多 6 个账号，OLED 按设定的轮换间隔自动翻页（也可短按 BOOT 手动翻页）。支持 WiFi 配网（仅配网）、
+局域网网页配置 API Key / 语言 / 刷新与轮换间隔，中英文界面。
+
+数据来源：
+
+- `GET https://opencode.ai/inference/go/v1/usage`（`Authorization: Bearer <OpenCode 个人 API Key>`）
+- `GET https://api.deepseek.com/user/balance`（`Authorization: Bearer <DeepSeek API Key>`）
+
+## 硬件
+
+管脚定义（与既有 Arduino 机器人眼睛工程一致）：
+
+| 外设 | 管脚 / 地址 | 说明 |
+| --- | --- | --- |
+| OLED SSD1306 128×64 | I2C：SDA = GPIO4，SCL = GPIO5，地址 0x3C | 400 kHz |
+| WS2812 RGB LED | GPIO10 | RMT 驱动，状态指示 |
+| BOOT 按键 | GPIO9（低有效，内部上拉） | 短按翻页/刷新，长按 3 秒进入配网 |
+
+## 功能
+
+- **页面顶部标题条与用量同屏**：每页最上方 8px 条显示账号名称（左）+ 页码 `2/4`（右，仅多账号时），
+  下方直接是该账号的用量数据，不再有单独的标题过渡页；账号出错时同样保留标题条。
+- **OpenCode Go 页面**：标题条 + 三行进度条 `5时 / 本周 / 本月`（中文 16×16，英文 `5H/WEEK/MONTH`），
+  百分比 12px，重置倒计时 8px（`2h15m`、`3d4h`、`12d0h`）；进度条 3px（1px 外框 + 1px 填充）。
+- **额度用尽提示页**：任一 OpenCode 窗口达到上限（`status = rate-limited` 或百分比 ≥ 100%）时，
+  不再显示 5 小时 / 每周等进度条，整页改为：`已限流 / LIMITED` + 16px 大号重置倒计时 +
+  `后重置 / TO RESET`；倒计时取所有已用尽窗口中**最晚**的重置时间（即配额重新可用的时间）；
+  若尚未完成 NTP 对时则显示 `--`。
+- **DeepSeek 页面**：标题条 + 16px 大号总余额（右侧 8px 币种 CNY/USD），下面两行 `赠金 / 充值`
+  （英文 `GRANT / TOPUP`）；余额不可用时显示 `UNAVAILABLE`。
+- **多账号与轮换**：
+  - 每个账号一页，按「OLED 轮换间隔」（默认 10 秒，5–120）自动切换；
+  - 切页时带**横向滑动动画**（约 6 帧 / 250ms：旧页向左滑出，新页从左缘开始自右滑入，
+    利用双帧缓冲 + 离屏缓冲合成，逐帧刷新 I2C）；
+  - 短按 BOOT：多账号时立即翻到下一页（带滑动动画）并**暂停自动轮播**；最后一次按键 30 秒后自动恢复轮播；
+    仅 1 个账号时立即刷新数据；
+  - 长按 BOOT 3 秒：进入 WiFi 配网模式。
+- **板载 LED（WS2812）网页可控**，四种模式（NVS 持久化，保存后立即生效）：
+  - `状态指示（默认）`：呼吸灯，蓝色=请求中、紫色=配网、绿色=全部正常、黄色=任一 OpenCode 窗口 ≥75%
+    或 DeepSeek 余额 ≤10、红色=≥90%/限流/余额不可用/请求出错/断网
+  - `关闭`：常灭（配网/开机连接阶段也保持熄灭）
+  - `红色常亮` / `绿色常亮`：纯红 (255,0,0) / 纯绿 (0,255,0) 常亮，亮度由滑块（5–100%）缩放
+  - `多色闪烁`：6 色（红/橙/黄/绿/蓝/紫）每 260ms 切换一色并交替明暗闪烁，亮度受滑块控制
+- **状态页**（OLED）：连接中、已连接（显示本机 IP 2.5 秒）、配置模式（热点名/密码/192.168.4.1）、
+  `需要密钥`（未配置账号时显示本机 IP）、`等待网络`、`密钥无效 401`、`需要订阅 403`、`请求过快 429`、
+  `服务错误`、`网络错误`、`数据错误`。
+- **配网与监视器设置分开**：
+  - **配网模式（仅 WiFi）**：首次上电（无配置）或长按 BOOT 3 秒开启热点 `OpenCode-Mon`
+    （密码 `12345678`），自带 Captive Portal DNS，连上热点打开 `192.168.4.1` 只配置 WiFi，保存后重启连网。
+    配网模式 10 分钟无操作自动重启。
+  - **局域网设置页**：联网后在浏览器打开设备 IP（开机时 OLED 会先显示 2.5 秒本机 IP），
+    页面包含各账号实时状态卡片与监视器设置：
+    - 账号列表：最多 6 个，每项可选 **OpenCode Go 订阅 / DeepSeek 余额**、自定义显示名称、API Key
+      （已保存的 Key 只显示脱敏提示，留空表示保持不变）、删除；支持添加账号
+    - OLED 轮换间隔（5–120 秒，默认 10 秒）
+    - 数据刷新间隔（15–3600 秒，默认 60 秒）
+    - 界面语言（中文 / English），切换后页面立即以新语言重载
+    - 板载 LED：模式（状态指示 / 关闭 / 红色常亮 / 绿色常亮 / 多色闪烁）、亮度
+    - 保存后**无需重启**：写入 NVS 后主循环立刻按新配置重新抓取全部账号并刷新 OLED
+- **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言（明文存储，请勿用于共享设备）。
+  旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。
+
+## 编译与烧录
+
+环境：ESP-IDF v5.5.x。
+
+```bash
+source <ESP-IDF 目录>/export.sh
+
+idf.py set-target esp32c3      # 首次，按 sdkconfig.defaults 生成 sdkconfig
+idf.py build
+
+# 开发板接入电脑后（ESP32-C3 原生 USB 串口）：
+idf.py -p /dev/cu.usbmodem* flash monitor
+```
+
+生成物：`build/esp32-quota-monitor.bin`（约 1.05 MB，单应用分区 1.5 MB，剩余约 32%）。
+
+`sdkconfig.defaults` 关键配置：4MB Flash、USB-Serial-JTAG 控制台、主任务栈 12 KB（TLS 握手）、
+完整证书包（HTTPS）、SNTP 3 个服务器、尺寸优化。
+
+## 使用流程
+
+1. 烧录后重启，若没有 WiFi 配置，屏幕显示 `配置模式`，热点 `OpenCode-Mon` 密码 `12345678`。
+2. 手机 / 电脑连接该热点，浏览器访问 `http://192.168.4.1`，选择 WiFi 并填写密码，点击「保存并连接」。
+3. 设备重启连网，OLED 先显示 `已连接` 和本机局域网 IP（2.5 秒）。没有账号时屏幕显示 `需要密钥` + IP。
+4. 浏览器打开 `http://<设备IP>`，在「监视器设置 → 数据源账号」里添加：
+   - `OpenCode Go 订阅`：填入 OpenCode Console 的个人 API Key（`oc_sk_...`，需被 Go 订阅覆盖）
+   - `DeepSeek 余额`：填入 DeepSeek 开放平台的 API Key（`sk-...`）
+   可继续添加多个账号，调整轮换间隔、刷新间隔和语言，点击「保存并立即生效」。
+5. 设备立即抓取全部账号并进入轮换显示（每页顶部显示账号名与页码，切页带滑动动画）；
+   短按 BOOT 手动翻页（手动翻页后暂停自动轮播，30 秒无按键后自动恢复），长按 BOOT 3 秒重新配网。
+
+## 目录结构
+
+```
+main/
+  main.c            入口、WiFi 连接、配网流程、按键、LED 模式（状态/关闭/单色/多色闪烁）、
+                    多账号轮换（含滑动动画）与逐账号抓取循环
+  config.h          管脚、AP、两个数据端点、默认值与上下限
+  settings.c/.h     NVS 配置（ssid/pass/refresh/rotate/lang/led + 最多 6 个账号）
+  display.c/.h      SSD1306 I2C 驱动、帧缓冲/离屏缓冲、滑动动画合成、ASCII 8×8 / 12px（1.5×）与 CJK 16×16 绘制
+  fonts_data.c/.h   由 tools/gen_fonts.py 生成的字体数据（英文 8×8 + 42 个中文字 16×16）
+  led.c/.h          WS2812（RMT copy encoder）
+  usage.c/.h        通用 HTTPS GET + cJSON：OpenCode Go 用量解析、DeepSeek 余额解析
+  ui.c/.h           OLED 界面：顶部标题条、OpenCode 页、DeepSeek 页、账号错误页、消息页、配网页
+  web.c/.h          HTTP 服务器（/、/status、/scan、/save）、Captive DNS、账号结果缓存
+  www/portal_zh.html / portal_en.html  配网页（仅 WiFi，AP 模式 / 下返回）
+  www/index_zh.html  / index_en.html   监视器设置页（多账号状态 + 账号编辑 + LED/轮换/刷新/语言设置）
+  以上四份页面通过 EMBED_TXTFILES 嵌入
+tools/
+  gen_fonts.py      重新生成 main/fonts_data.c（需要 pillow 与一个中文 TTF/TTC）
+  font8x8_basic.h   公共领域 8×8 ASCII 字体源
+sdkconfig.defaults  默认构建配置
+```
+
+### 重新生成中文字体
+
+OLED 只内嵌界面用到汉字（时本周月配置模式连接网络中等待密钥无效需要订阅请求过快服务错误数据已限流赠金充值后重…）。
+新增中文文案时，把新字加入 `tools/gen_fonts.py` 的 `CJK_CHARS` 后运行：
+
+```bash
+python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
+/tmp/fontgen/bin/python tools/gen_fonts.py      # 默认用 STHeiti Medium，可传入字体路径
+```
+
+## Web / HTTP 接口（也可用于脚本集成）
+
+- `GET /`：配网模式返回 WiFi 配网页，联网模式返回监视器设置页（`?lang=en` / `?lang=zh` 指定页面语言）
+- `GET /status`：设备状态、账号列表与各账号最新结果 JSON
+- `GET /scan`：触发 WiFi 扫描，返回 `{"networks":[{"ssid","rssi","secure"}]}`
+- `POST /save`：
+  - 配网模式（表单 `application/x-www-form-urlencoded`）：`ssid, pass` → 保存 WiFi 后约 1.2 秒重启
+  - 联网模式（JSON）：立即保存生效，不重启
+
+**联网模式 `POST /save` 请求示例**
+
+```json
+{
+  "refresh": 60,
+  "rotate": 10,
+  "lang": "zh",
+  "led": { "mode": "green", "brightness": 50 },
+  "accounts": [
+    { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
+    { "type": "deepseek", "name": "DeepSeek", "key": "sk-...", "old": null }
+  ]
+}
+```
+
+`old` 为原配置中的账号下标：当 `key` 为空且 `old` 有效时沿用原有 Key（页面编辑时不会回传明文 Key）；
+`old` 为 `null` 时必须提供 `key`，否则该条被忽略。最多 6 个账号，名称仅保留可打印 ASCII。
+`led.mode` 取值 `status` / `off` / `red` / `green` / `rainbow`，`brightness` 为 5–100。
+只修改 LED 或语言时不会重置已抓取的账号数据（不会触发额外请求）。
+
+**`GET /status` 响应示例**
+
+```json
+{
+  "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
+  "led": { "mode": "red", "brightness": 50 },
+  "accounts": [
+    { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",
+      "state": { "err": 0, "http": 200, "age": 12,
+                 "rolling": { "percent": 30, "limited": false, "reset_in": 8100 },
+                 "weekly":  { "percent": 100, "limited": true, "reset_in": 280000 },
+                 "monthly": { "percent": 78, "limited": false, "reset_in": 1036800 } } },
+    { "type": "deepseek", "name": "DeepSeek", "key_hint": "sk-abc...9xyz",
+      "state": { "err": 0, "http": 200, "age": 8, "available": true,
+                 "currency": "CNY", "total": 110.0, "granted": 10.0, "topped_up": 100.0 } }
+  ]
+}
+```
+
+`state.err`：`-1` 尚无数据、`0` 正常、`1` 网络失败、`2` 401、`3` 403、`4` 429、`5` 其他 HTTP、`6` 解析失败。
+
+## 说明与限制
+
+- OpenCode 端点只覆盖 **Go 订阅** 用量，Key 必须被 Go 订阅覆盖（个人 Key 或服务账号 Key；Go Teams
+  需成员个人 Key）；普通 Zen / Console 余额不在此端点内。
+- DeepSeek 余额接口返回 `balance_infos` 数组；若同时存在 CNY 与 USD，页面/OLED 优先显示 CNY 项。
+- 没有 SNTP 对时（刚开机还没同步 NTP）时，重置倒计时显示 `--`，百分比仍正常显示。
+- 账号逐个抓取（每次刷新周期内每个账号一次 HTTPS 请求），单个账号失败 15 秒后重试，不影响其他账号。
+- 配置（含 API Key）明文保存在设备 NVS；Web 配置为 HTTP 明文，请仅在可信局域网使用。
+- 未实现 OTA 与多 WiFi 记忆；OLED 仅内嵌固定中文子集，账号名称请使用英文 / 数字。

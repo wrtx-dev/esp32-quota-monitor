@@ -1,0 +1,37 @@
+#pragma once
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "esp_err.h"
+
+esp_err_t display_init(void);
+
+void display_clear(void);
+void display_flush(void);
+
+// Page transition animation: draw the next screen into the off-screen buffer
+// with display_alt_begin(), then call display_alt_slide_in() to slide it in
+// from the right over the currently visible frame.
+void display_alt_begin(void);
+void display_alt_slide(int steps, int step_delay_ms);
+
+void display_pixel(int x, int y, bool on);
+void display_fill_rect(int x, int y, int w, int h, bool on);
+void display_rect(int x, int y, int w, int h, bool on);
+
+// ASCII text (8x8 glyphs, scaled). Returns the drawn width in pixels.
+int display_ascii_width(const char *s, int scale);
+int display_text_ascii(int x, int y, const char *s, int scale);
+int display_text_ascii_centered(int y, const char *s, int scale);
+// Right-aligns text so that it ends at x_right (inclusive). Returns start x.
+int display_text_ascii_right(int x_right, int y, const char *s, int scale);
+
+// 12px tall ASCII text (8x8 font upscaled 1.5x) for labels and percentages.
+int display_text_ascii_12_width(const char *s);
+int display_text_ascii_12(int x, int y, const char *s);
+int display_text_ascii_12_centered(int y, const char *s);
+int display_text_ascii_12_right(int x_right, int y, const char *s);
+
+// 12x12 CJK text (subset of glyphs, see tools/gen_fonts.py).
+int display_text_cjk(int x, int y, const char *utf8);
+int display_text_cjk_centered(int y, const char *utf8);

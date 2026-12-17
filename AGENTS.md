@@ -1,0 +1,129 @@
+# AGENTS.md
+
+面向在本仓库中工作的编码代理的项目约定与操作指引。面向用户的说明见 `README.md`。
+
+## 项目概览
+
+- 硬件：ESP32-C3 Zero（4MB Flash，无 PSRAM）+ SSD1306 128×64 OLED（I2C）+ WS2812 LED + BOOT 按键。
+- 框架：ESP-IDF v5.5.x，纯 C 工程；`sdkconfig` 由 `sdkconfig.defaults` 生成，不入库。
+- 功能：轮询多个数据源并在 OLED 上分页显示——
+  - OpenCode Go 订阅用量（5 小时 / 每周 / 每月百分比 + 重置倒计时；额度用尽显示专用提示页）；
+  - DeepSeek 官方 API 余额（总额、赠金、充值，支持 CNY/USD）。
+- 最多 6 个账号，自动轮换 + 滑动动画；短按 BOOT 翻页并暂停自动轮播 30 秒；长按 BOOT 3 秒进入 WiFi 配网。
+- 配网（SoftAP + Captive DNS，仅 WiFi）与监视器设置（局域网网页：账号、语言、刷新/轮换间隔、LED）分离。
+
+## 常用命令
+
+- 构建：
+  ```bash
+  source <ESP-IDF 目录>/export.sh
+  idf.py set-target esp32c3   # 首次
+  idf.py build
+  ```
+- 烧录/日志（**仅在开发板已接入并获确认时**）：
+  ```bash
+  idf.py -p /dev/cu.usbmodem* flash monitor
+  ```
+- 重新生成字体（仅在改动中文字集时，需要 Pillow）：
+  ```bash
+  python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
+  /tmp/fontgen/bin/python tools/gen_fonts.py [字体路径]
+  ```
+- 网页内联 JS 语法检查：把 `<script>` 内容抽出后 `node --check`。
+
+## 目录与职责
+
+| 路径 | 职责 |
+| --- | --- |
+| `main/main.c` | 入口、WiFi 连接/配网流程、按键、LED 模式输出、多账号抓取循环与轮换 |
+| `main/config.h` | 管脚、AP 名称/密码、数据端点、默认值与上下限 |
+| `main/settings.c/.h` | NVS 配置（WiFi、刷新/轮换间隔、语言、LED、最多 6 个账号），互斥快照存取 |
+| `main/display.c/.h` | SSD1306 I2C 驱动、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
+| `main/fonts_data.c/.h` | **生成文件**：8×8 英文 + 16×16 中文子集（不要手改） |
+| `main/led.c/.h` | WS2812（RMT copy encoder）底层输出 |
+| `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |
+| `main/ui.c/.h` | OLED 各页面：标题条、OpenCode 页、限额用尽页、DeepSeek 页、错误页、消息页、配网页 |
+| `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`）、Captive DNS、账号结果快照 |
+| `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
+| `main/www/index_{zh,en}.html` | STA 设置页（多账号状态 + 账号编辑 + LED/间隔/语言），通过 EMBED_TXTFILES 嵌入 |
+| `tools/gen_fonts.py` | 生成 `main/fonts_data.c`（中文字集在 `CJK_CHARS`） |
+| `tools/font8x8_basic.h` | 公共领域 8×8 ASCII 字体源 |
+
+## 代码约定
+
+### 语言与资源
+- 纯 C（禁止 C++ 语法，如 lambda、raw string）；新增组件依赖同步写入 `main/CMakeLists.txt` 的 `REQUIRES`。
+- 嵌入页面通过 `EMBED_TXTFILES`，符号名为 `_binary_<文件名把点换成下划线>_start`；新增页面须加入 `main/CMakeLists.txt`。
+- ESP32-C3 约 400KB SRAM：避免大缓冲/大栈；主任务栈 12KB（TLS 握手在主任务中进行）。
+
+### 并发与状态
+- 主任务负责 OLED、LED、按键和抓取循环；httpd 运行在独立任务。
+- 共享配置只能通过 `settings_get()` / `settings_set()` 快照访问，不要直接读写内部变量。
+- `/status` 的账号结果通过 `web_update_account()` / `web_reset_accounts()` 维护；网页改配置后置一次性标志，主循环通过 `web_consume_config_changed()` 消费。
+- 配置变更处理：仅当账号列表或刷新间隔变化时才重置抓取周期；语言、轮换间隔、LED 变更就地生效，不重置已抓取结果。
+- 抓取周期每次主循环只抓取一个账号（单次 HTTP 超时 10 秒），保证按键/轮换/LED 的响应。
+
+### OLED（`display.c` / `ui.c`）
+- 128×64 单色；帧缓冲为 8 页 × 128 字节，每字节为一列上的垂直 8 像素。
+- 页面结构：顶部 8px 标题条（账号名 + 页码）y=0..6；三行用量行起点 y=7/26/45；标签 16px，百分比 12px 底部对齐，倒计时 8px，进度条 3px（1px 外框 + 1px 填充）。
+- 绘制文字/数值前必须用 `display_*_width` 计算宽度，避免超出 128px；账号名超长截断，且仅允许可打印 ASCII（由保存接口清洗）。
+- 切页动画：`display_alt_begin()` 将新页画入离屏缓冲（期间 `display_flush()` 为空操作），随后 `display_alt_slide(steps, delay)` 合成旧帧/新帧并逐帧刷新；非动画重绘直接画主缓冲再 `display_flush()`。
+- OpenCode 任一窗口额度用尽（`limited` 或百分比 ≥100%）时显示限额用尽页（`已限流 / LIMITED` + 16px 倒计时 + `后重置 / TO RESET`），倒计时取所有用尽窗口最晚的 `resetsAt`，不再绘制任何进度条。
+
+### 字体
+- 英文：`font_ascii` 8×8（bit0 为最左列，已归一化去掉左侧空列，宽度表为墨迹宽度）；12px 字号是把 8×8 最近邻放大 1.5×（`display_text_ascii_12*`）。
+- 中文：16×16 子集 `font_cjk`（bit15 为最左列），只包含界面实际用到的字。
+- 新增中文文案必须：把字加入 `tools/gen_fonts.py` 的 `CJK_CHARS` → 运行脚本重新生成 `main/fonts_data.c`（提交生成物）；不得手改生成文件。
+
+### 数据源（`usage.c`）
+- OpenCode：`GET https://opencode.ai/inference/go/v1/usage`（Bearer Key），解析 `usage.rolling/weekly/monthly` 的 `percent` / `status` / `resetsAt`（ISO8601 UTC）。
+- DeepSeek：`GET https://api.deepseek.com/user/balance`（Bearer Key），解析 `is_available` / `balance_infos`（同时存在多币种时优先 CNY）；余额字段为字符串，需用 `strtod` 兼容。
+- 统一走 `http_get_json()`（`esp_http_client` + `esp_crt_bundle`，10s 超时，768B 响应缓冲）；HTTP 状态映射到 `usage_err_t`。
+- 失败时保留旧的 `valid` 数据但写入 `err/http_status/fetched_at`；单个账号失败后整个周期 15 秒重试。
+
+### 配置与 NVS（`settings.c`）
+- 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `account_count` / `accounts[6]`。
+- 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`）→ 中英文 `index_*.html` → `README.md` / 本文件。
+- 账号整块以 blob 存取；保留旧单 Key（NVS 键 `key`）迁移为第一个 OpenCode 账号的逻辑。
+- API Key 明文存于 NVS，但**不得回传给网页**：只返回 `key_hint`，编辑时用 `old` 下标沿用旧 Key。
+- 上下限：`MAX_ACCOUNTS=6`，刷新 15–3600s，轮换 5–120s（默认 10），LED 亮度 5–100%。
+
+### LED（`led.c` / `main.c`）
+- WS2812 接 GPIO10，RMT copy encoder；`led_output()` 做颜色去重，`led_update()` 按 `led_mode` 输出。
+- 模式：`status`（跟随状态呼吸）/ `off` / `red`（纯红常亮）/ `green`（纯绿常亮）/ `rainbow`（6 色闪烁，260ms 切换 + 明暗交替）。
+- `settings.h` 的 `LED_MODE_*` 枚举、`web.c` 的字符串映射、英文/中文页面下拉选项三处必须同步。
+
+### Web（`web.c` / `www/*.html`）
+- 四份页面：`portal_{zh,en}.html`（AP 配网，仅 WiFi）与 `index_{zh,en}.html`（STA 监视器设置）；中英文页面、内联 CSS/JS 必须成对同步修改。
+- `GET /` 依据当前模式与 `?lang=en|zh` 返回对应页面；`GET /status` 返回状态 JSON；`GET /scan` 扫描 WiFi；`POST /save`：
+  - AP 模式：`application/x-www-form-urlencoded` 表单 `ssid, pass` → 保存后约 1.2 秒重启；
+  - STA 模式：JSON `{refresh, rotate, lang, led:{mode, brightness}, accounts:[{type,name,key,old}]}` → 立即生效不重启；`key` 为空且 `old` 有效时沿用旧 Key，`old:null` 时必须提供 `key`。
+- Captive DNS 对任意 A 查询返回 AP IP；404 处理在 AP 模式下跳转 `http://192.168.4.1/`，STA 模式跳转 `/`。
+- 页面只使用相对路径 `fetch`，不引入外部 CDN/字体/脚本（设备离线可用）。
+
+### 按键与轮换（`main.c`）
+- 短按（多账号）：切到下一页 + 滑动动画 + 暂停自动轮播，最后一次按键 30 秒后自动恢复轮播；单账号：立即触发刷新周期。
+- 长按 3 秒：断开 STA、进入 APSTA 配网（DNS + 配网页），10 分钟无操作重启。
+
+## 修改后验证
+
+1. `idf.py build` 必须无 error、无 warning。
+2. 改网页：抽出四份 HTML 的内联 JS 做 `node --check`；改动 `/status` 或 `/save` 字段时核对 `web.c` 与页面 JS 字段完全一致。
+3. 改 OLED 文案或排版：核对 128×64 边界、所需汉字已加入字集并重新生成、中文/英文与单账号/多账号/限额用尽等状态都成立。
+4. 改配置字段：核对默认值、NVS 读写、`/status`、`POST /save`、页面表单与 `README.md`。
+5. 仓库无自动化测试；硬件相关改动在回复中写明已验证项与未验证项（如开发板未接入、未烧录）。
+6. 同步更新 `README.md` 与本文件；**公开文档与提交内容不得包含隐私信息**（本地绝对路径、用户名、真实邮箱、真实 API Key、内网地址等）。
+
+## 禁止事项
+
+- 不提交 `build/`、`sdkconfig`（已在 `.gitignore` 中忽略）、真实 API Key 或任何凭据。
+- 不在网页或 HTTP 接口中回传已保存的完整 API Key。
+- 不引入 C++、外部前端依赖或需要联网的页面资源。
+- 未确认开发板接入前不执行烧录/串口占用命令。
+- 不手改 `main/fonts_data.c`；不在文档中写入本机路径或个人信息。
+
+## Git
+
+- 默认分支：`main`。
+- 提交信息用简短祈使句，可选模块前缀：`oled:`、`web:`、`led:`、`usage:`、`settings:`、`docs:`。
+- `.gitignore` 已忽略 `build/`、`sdkconfig`、`managed_components/` 等生成物，提交前确认 `git status` 不含生成文件或敏感内容。

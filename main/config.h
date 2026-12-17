@@ -1,0 +1,34 @@
+#pragma once
+
+// Hardware pins (ESP32-C3 Zero, same wiring as the Arduino robot-eyes board)
+#define PIN_I2C_SDA 4
+#define PIN_I2C_SCL 5
+#define PIN_NEOPIXEL 10
+#define PIN_BOOT 9
+
+// SSD1306 OLED
+#define OLED_I2C_ADDR 0x3C
+#define OLED_WIDTH 128
+#define OLED_HEIGHT 64
+
+// SoftAP used for provisioning
+#define AP_SSID "OpenCode-Mon"
+#define AP_PASS "12345678"
+
+// OpenCode Go subscription usage endpoint
+#define USAGE_URL "https://opencode.ai/inference/go/v1/usage"
+// DeepSeek official API balance endpoint
+#define DEEPSEEK_BALANCE_URL "https://api.deepseek.com/user/balance"
+
+// Defaults
+#define DEFAULT_REFRESH_SEC 60
+#define MIN_REFRESH_SEC 15
+#define MAX_REFRESH_SEC 3600
+#define DEFAULT_ROTATE_SEC 10
+#define MIN_ROTATE_SEC 5
+#define MAX_ROTATE_SEC 120
+#define WEB_PORT 80
+
+// Application info
+#define APP_NAME "OpenCode Monitor"
+#define APP_VERSION "1.0.0"

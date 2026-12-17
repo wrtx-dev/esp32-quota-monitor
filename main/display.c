@@ -1,0 +1,351 @@
+#include "display.h"
+#include "config.h"
+#include "fonts_data.h"
+
+#include <string.h>
+#include "driver/i2c_master.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char *TAG = "display";
+
+static i2c_master_bus_handle_t s_bus;
+i2c_master_dev_handle_t s_dev;
+static bool s_ready;
+static uint8_t s_fb[OLED_HEIGHT / 8][OLED_WIDTH];   // visible frame / draw target
+static uint8_t s_alt[OLED_HEIGHT / 8][OLED_WIDTH];  // off-screen frame for transitions
+static uint8_t s_old[OLED_HEIGHT / 8][OLED_WIDTH];  // snapshot of the previous frame
+static bool s_use_alt;                              // drawing into s_alt
+
+static const uint8_t s_init_cmds[] = {
+    0xAE,             // display off
+    0xD5, 0x80,       // clock div
+    0xA8, 0x3F,       // multiplex 1/64
+    0xD3, 0x00,       // display offset
+    0x40,             // start line 0
+    0x8D, 0x14,       // charge pump on
+    0x20, 0x00,       // memory mode horizontal
+    0xA1,             // segment remap
+    0xC8,             // COM scan direction
+    0xDA, 0x12,       // COM pins
+    0x81, 0xCF,       // contrast
+    0xD9, 0xF1,       // pre-charge
+    0xDB, 0x40,       // VCOMH
+    0xA4,             // resume from RAM
+    0xA6,             // normal display (not inverted)
+    0x2E,             // deactivate scroll
+    0xAF,             // display on
+};
+
+static esp_err_t write_cmds(const uint8_t *cmds, size_t len)
+{
+    uint8_t buf[32];
+    if (len + 1 > sizeof(buf)) return ESP_ERR_INVALID_SIZE;
+    buf[0] = 0x00;  // Co = 0, D/C# = 0 (command)
+    memcpy(&buf[1], cmds, len);
+    return i2c_master_transmit(s_dev, buf, len + 1, 100);
+}
+
+esp_err_t display_init(void)
+{
+    i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = PIN_I2C_SDA,
+        .scl_io_num = PIN_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    esp_err_t err = i2c_new_master_bus(&bus_cfg, &s_bus);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "i2c bus init failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = OLED_I2C_ADDR,
+        .scl_speed_hz = 400000,
+    };
+    err = i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "i2c add device failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    // Probe the panel before talking to it; a missing OLED should not abort boot.
+    if (i2c_master_probe(s_bus, OLED_I2C_ADDR, 100) != ESP_OK) {
+        ESP_LOGE(TAG, "SSD1306 not found at 0x%02X", OLED_I2C_ADDR);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(20));
+    err = write_cmds(s_init_cmds, sizeof(s_init_cmds));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SSD1306 init failed: %s", esp_err_to_name(err));
+        return err;
+    }
+
+    display_clear();
+    display_flush();
+    s_ready = true;
+    return ESP_OK;
+}
+
+void display_clear(void)
+{
+    if (s_use_alt) memset(s_alt, 0, sizeof(s_alt));
+    else memset(s_fb, 0, sizeof(s_fb));
+}
+
+static void flush_main(void)
+{
+    if (!s_ready) return;
+    for (int page = 0; page < OLED_HEIGHT / 8; page++) {
+        uint8_t cmd[4] = { 0x00, (uint8_t)(0xB0 | page), 0x00, 0x10 };
+        i2c_master_transmit(s_dev, cmd, sizeof(cmd), 100);
+
+        uint8_t buf[OLED_WIDTH + 1];
+        buf[0] = 0x40;  // data
+        memcpy(&buf[1], s_fb[page], OLED_WIDTH);
+        i2c_master_transmit(s_dev, buf, sizeof(buf), 100);
+    }
+}
+
+void display_flush(void)
+{
+    if (s_use_alt) return;  // off-screen frame is shown by display_alt_slide()
+    flush_main();
+}
+
+void display_alt_begin(void)
+{
+    s_use_alt = true;
+    memset(s_alt, 0, sizeof(s_alt));
+}
+
+// Slides s_alt in from the right, pushing the current frame out to the left.
+// Each step composes and flushes one animation frame.
+void display_alt_slide(int steps, int step_delay_ms)
+{
+    if (steps < 1) steps = 1;
+    memcpy(s_old, s_fb, sizeof(s_old));
+
+    for (int step = 1; step <= steps; step++) {
+        int dx = (OLED_WIDTH * step) / steps;
+        // Old frame scrolls out to the left; new frame enters from the right
+        // starting with its own left edge.
+        for (int page = 0; page < OLED_HEIGHT / 8; page++) {
+            int new_x0 = OLED_WIDTH - dx;
+            for (int x = 0; x < OLED_WIDTH; x++) {
+                s_fb[page][x] = (x < new_x0) ? s_old[page][x + dx] : s_alt[page][x - new_x0];
+            }
+        }
+        flush_main();
+        if (step_delay_ms > 0 && step < steps) vTaskDelay(pdMS_TO_TICKS(step_delay_ms));
+    }
+
+    // Final frame already equals s_alt (dx == OLED_WIDTH).
+    memcpy(s_fb, s_alt, sizeof(s_fb));
+    s_use_alt = false;
+}
+
+void display_pixel(int x, int y, bool on)
+{
+    if (x < 0 || x >= OLED_WIDTH || y < 0 || y >= OLED_HEIGHT) return;
+    uint8_t mask = 1 << (y & 7);
+    uint8_t (*buf)[OLED_WIDTH] = s_use_alt ? s_alt : s_fb;
+    if (on) buf[y >> 3][x] |= mask;
+    else buf[y >> 3][x] &= ~mask;
+}
+
+void display_fill_rect(int x, int y, int w, int h, bool on)
+{
+    for (int j = 0; j < h; j++) {
+        for (int i = 0; i < w; i++) {
+            display_pixel(x + i, y + j, on);
+        }
+    }
+}
+
+void display_rect(int x, int y, int w, int h, bool on)
+{
+    for (int i = 0; i < w; i++) {
+        display_pixel(x + i, y, on);
+        display_pixel(x + i, y + h - 1, on);
+    }
+    for (int j = 0; j < h; j++) {
+        display_pixel(x, y + j, on);
+        display_pixel(x + w - 1, y + j, on);
+    }
+}
+
+static inline int ascii_glyph_width(char c)
+{
+    if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) c = '?';
+    return font_ascii_width[c - FONT_ASCII_FIRST];
+}
+
+int display_ascii_width(const char *s, int scale)
+{
+    if (!s || !*s) return 0;
+    int w = 0;
+    for (const char *p = s; *p; p++) {
+        w += (ascii_glyph_width(*p) + 1) * scale;
+    }
+    return w - scale;  // no trailing gap after the last glyph
+}
+
+int display_text_ascii(int x, int y, const char *s, int scale)
+{
+    if (!s) return 0;
+    int start = x;
+    for (const char *p = s; *p; p++) {
+        char c = *p;
+        if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) c = '?';
+        const uint8_t *glyph = font_ascii[c - FONT_ASCII_FIRST];
+        int gw = font_ascii_width[c - FONT_ASCII_FIRST];
+        for (int row = 0; row < 8; row++) {
+            uint8_t bits = glyph[row];
+            for (int col = 0; col < gw; col++) {
+                if ((bits >> col) & 1) {
+                    display_fill_rect(x + col * scale, y + row * scale, scale, scale, true);
+                }
+            }
+        }
+        x += (gw + 1) * scale;
+    }
+    return x - start - scale;
+}
+
+int display_text_ascii_centered(int y, const char *s, int scale)
+{
+    int w = display_ascii_width(s, scale);
+    int x = (OLED_WIDTH - w) / 2;
+    return display_text_ascii(x, y, s, scale);
+}
+
+int display_text_ascii_right(int x_right, int y, const char *s, int scale)
+{
+    int w = display_ascii_width(s, scale);
+    int x = x_right - w + 1;
+    display_text_ascii(x, y, s, scale);
+    return x;
+}
+
+// 8px glyph width scaled to 12px height (1.5x nearest neighbour).
+static inline int ascii12_glyph_w(int w8)
+{
+    return (w8 * 3 + 1) / 2;
+}
+
+int display_text_ascii_12_width(const char *s)
+{
+    if (!s || !*s) return 0;
+    int w = 0;
+    for (const char *p = s; *p; p++) {
+        w += ascii12_glyph_w(ascii_glyph_width(*p)) + 2;
+    }
+    return w - 2;
+}
+
+int display_text_ascii_12(int x, int y, const char *s)
+{
+    if (!s) return 0;
+    int start = x;
+    for (const char *p = s; *p; p++) {
+        char c = *p;
+        if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) c = '?';
+        const uint8_t *glyph = font_ascii[c - FONT_ASCII_FIRST];
+        int w8 = font_ascii_width[c - FONT_ASCII_FIRST];
+        int dw = ascii12_glyph_w(w8);
+        for (int dy = 0; dy < 12; dy++) {
+            uint8_t bits = glyph[dy * 2 / 3];
+            for (int dx = 0; dx < dw; dx++) {
+                if ((bits >> (dx * 2 / 3)) & 1) {
+                    display_pixel(x + dx, y + dy, true);
+                }
+            }
+        }
+        x += dw + 2;
+    }
+    return x - start - 2;
+}
+
+int display_text_ascii_12_centered(int y, const char *s)
+{
+    int w = display_text_ascii_12_width(s);
+    int x = (OLED_WIDTH - w) / 2;
+    return display_text_ascii_12(x, y, s);
+}
+
+int display_text_ascii_12_right(int x_right, int y, const char *s)
+{
+    int w = display_text_ascii_12_width(s);
+    int x = x_right - w + 1;
+    display_text_ascii_12(x, y, s);
+    return x;
+}
+
+// Decode one UTF-8 code point, advancing *p.
+static uint32_t utf8_next(const char **p)
+{
+    const uint8_t *s = (const uint8_t *)*p;
+    uint32_t cp = s[0];
+    int len = 1;
+    if ((s[0] & 0xE0) == 0xC0) { cp = s[0] & 0x1F; len = 2; }
+    else if ((s[0] & 0xF0) == 0xE0) { cp = s[0] & 0x0F; len = 3; }
+    else if ((s[0] & 0xF8) == 0xF0) { cp = s[0] & 0x07; len = 4; }
+    for (int i = 1; i < len; i++) {
+        if (!s[i]) { len = i; break; }
+        cp = (cp << 6) | (s[i] & 0x3F);
+    }
+    *p += len;
+    return cp;
+}
+
+static int cjk_text_width(const char *utf8)
+{
+    int w = 0;
+    const char *p = utf8;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        w += FONT_CJK_SIZE;
+        (void)cp;
+    }
+    return w;
+}
+
+int display_text_cjk(int x, int y, const char *utf8)
+{
+    int start = x;
+    const char *p = utf8;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        const font_cjk_glyph_t *g = font_cjk_find((uint16_t)cp);
+        if (!g) {
+            display_rect(x + 2, y + 2, FONT_CJK_SIZE - 4, FONT_CJK_SIZE - 4, true);
+        } else {
+            for (int row = 0; row < FONT_CJK_SIZE; row++) {
+                uint16_t bits = g->rows[row];
+                if (!bits) continue;
+                for (int col = 0; col < FONT_CJK_SIZE; col++) {
+                    if ((bits >> (FONT_CJK_SIZE - 1 - col)) & 1) {
+                        display_pixel(x + col, y + row, true);
+                    }
+                }
+            }
+        }
+        x += FONT_CJK_SIZE;
+    }
+    return x - start;
+}
+
+int display_text_cjk_centered(int y, const char *utf8)
+{
+    int w = cjk_text_width(utf8);
+    int x = (OLED_WIDTH - w) / 2;
+    display_text_cjk(x, y, utf8);
+    return w;
+}

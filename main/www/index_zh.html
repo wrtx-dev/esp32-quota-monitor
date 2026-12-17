@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCode / DeepSeek 用量监视</title>
+<style>
+  :root {
+    --bg: #f5f7fb; --card: #fff; --primary: #4f46e5; --primary-dark: #4338ca;
+    --text: #1f2937; --muted: #6b7280; --border: #e5e7eb;
+    --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --track: #e5e7eb;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 460px; margin: 0 auto; padding: 16px 14px 32px; }
+  header { display: flex; align-items: center; gap: 12px; margin: 8px 2px 16px; }
+  .logo { width: 40px; height: 40px; border-radius: 11px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; letter-spacing: .5px; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+  .card { background: var(--card); border-radius: 14px; padding: 18px; box-shadow: 0 8px 22px rgba(15,23,42,.07); margin-bottom: 14px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #eef2ff; color: var(--primary); font-weight: 600; white-space: nowrap; }
+  .badge.ok { background: #dcfce7; color: var(--ok); }
+  .badge.bad { background: #fee2e2; color: var(--bad); }
+  .badge.warn { background: #fef3c7; color: var(--warn); }
+  .meta { font-size: 12px; color: var(--muted); margin: 8px 0 4px; line-height: 1.6; word-break: break-all; }
+  .acct { padding: 12px 0 2px; border-top: 1px solid var(--border); margin-top: 12px; }
+  .acct:first-child { border-top: none; margin-top: 6px; padding-top: 0; }
+  .acct-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .acct-name { font-size: 14px; font-weight: 700; word-break: break-all; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #f3f4f6; color: var(--muted); white-space: nowrap; }
+  .meter { margin-bottom: 10px; }
+  .mhead { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+  .pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: var(--track); border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 999px; transition: width .4s ease, background .3s; }
+  .bar i.warn { background: var(--warn); }
+  .bar i.bad { background: var(--bad); }
+  .mfoot { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .dsbal { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
+  .dsbal .cur { font-size: 12px; color: var(--muted); font-weight: 600; margin-right: 4px; }
+  .dsbreak { font-size: 12px; color: var(--muted); }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+  .note.err { color: var(--bad); }
+  label { display: block; font-size: 13px; margin: 12px 0 6px; font-weight: 600; }
+  input, select { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border); font-size: 15px; background: #fff; color: var(--text); }
+  input:focus, select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+  .inline { display: flex; gap: 8px; }
+  .inline select { flex: 1; min-width: 0; }
+  button { border: none; cursor: pointer; font-size: 15px; border-radius: 10px; }
+  button[type=submit] { width: 100%; margin-top: 18px; padding: 12px; background: var(--primary); color: #fff; font-weight: 600; }
+  button[type=submit]:active { background: var(--primary-dark); }
+  button[type=submit]:disabled { opacity: .6; cursor: default; }
+  button.ghost { padding: 9px 12px; background: #eef2ff; color: var(--primary); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  button.ghost.wide { width: 100%; margin-top: 10px; padding: 10px; }
+  button.ghost:disabled { opacity: .5; }
+  .accRow { border: 1px solid var(--border); border-radius: 11px; padding: 10px; margin-bottom: 10px; background: #fafbff; }
+  .accRow input, .accRow select { margin-top: 8px; padding: 9px 10px; font-size: 14px; }
+  .accRow .inline { margin-top: 0; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 5px; word-break: break-all; }
+  .ledcol { margin-top: 8px; }
+  .ledcol label { margin: 0 0 4px; font-weight: 500; color: var(--muted); font-size: 12px; }
+  input[type=range] { padding: 0; border: none; box-shadow: none; background: transparent; accent-color: var(--primary); }
+  input[type=range]:disabled { opacity: .4; }
+  .msg { font-size: 13px; margin-top: 12px; line-height: 1.55; }
+  .msg.ok { color: var(--ok); }
+  .msg.err { color: var(--bad); }
+  footer { text-align: center; font-size: 11px; color: var(--muted); line-height: 1.7; margin-top: 6px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <div class="logo">OC</div>
+    <div>
+      <h1>OpenCode / DeepSeek 用量监视</h1>
+      <p class="sub">ESP32-C3 Zero · 固件 <span id="fw">—</span></p>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <h2 style="margin:0">当前状态</h2>
+      <span class="badge" id="connBadge">读取中…</span>
+    </div>
+    <div class="meta" id="metaLine">—</div>
+    <div id="statusList"></div>
+    <div class="note" id="usageNote"></div>
+  </section>
+
+  <form class="card" id="cfg">
+    <h2>监视器设置</h2>
+
+    <label>数据源账号（OLED 按顺序轮询显示）</label>
+    <div id="accList"></div>
+    <button type="button" class="ghost wide" id="addAcc">+ 添加账号</button>
+
+    <label for="rotate">OLED 轮换间隔（秒）</label>
+    <input type="number" id="rotate" min="5" max="120" step="1" value="10">
+
+    <label for="refresh">数据刷新间隔（秒）</label>
+    <input type="number" id="refresh" min="15" max="3600" step="1" value="60">
+
+    <label for="langSel">界面语言</label>
+    <select id="langSel">
+      <option value="zh">中文</option>
+      <option value="en">English</option>
+    </select>
+
+    <label for="ledMode">板载 LED</label>
+    <select id="ledMode">
+      <option value="status">状态指示（跟随用量）</option>
+      <option value="off">关闭</option>
+      <option value="red">红色常亮</option>
+      <option value="green">绿色常亮</option>
+      <option value="rainbow">多色闪烁</option>
+    </select>
+    <div class="ledcol">
+      <label for="ledBright">亮度 <span id="ledBrightVal">50%</span></label>
+      <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
+    </div>
+
+    <button type="submit" id="saveBtn">保存并立即生效</button>
+    <div class="msg" id="msg"></div>
+
+    <div class="note">
+      支持 OpenCode Go 订阅（用量百分比）和 DeepSeek 官方 API（账户余额），最多 6 个账号；
+      多个账号时 OLED 每「轮换间隔」自动切换一页，也可短按 BOOT 手动翻页——手动翻页后会暂停自动轮播，
+      30 秒内不再按 BOOT 自动恢复轮播。<br>
+      保存后无需重启，设备会立刻按新配置刷新。需要更换 WiFi？长按 BOOT 3 秒进入配网模式
+      （热点 OpenCode-Mon / 密码 12345678）。
+    </div>
+  </form>
+
+  <footer>
+    数据来源：opencode.ai/inference/go/v1/usage · api.deepseek.com/user/balance
+  </footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const ERR = ['', '网络请求失败', 'API Key 无效 (401)', '该 Key 没有对应订阅 (403)', '请求过于频繁 (429)', '服务端错误', '响应解析失败'];
+const TYPE_NAME = { opencode: 'OpenCode Go', deepseek: 'DeepSeek 余额' };
+
+let cur = null;
+let editorInit = false;
+let accts = [];   // editor model: {type, name, key_hint, old}
+
+function updateLedUi() {
+  const mode = $('ledMode').value;
+  $('ledBright').disabled = (mode === 'status' || mode === 'off');
+  $('ledBrightVal').textContent = $('ledBright').value + '%';
+}
+
+function fmtReset(sec) {
+  if (sec === null || sec === undefined || sec < 0) return '等待时间同步';
+  if (sec >= 86400) return Math.floor(sec / 86400) + ' 天 ' + Math.floor((sec % 86400) / 3600) + ' 小时后重置';
+  if (sec >= 3600) return Math.floor(sec / 3600) + ' 小时 ' + Math.floor((sec % 3600) / 60) + ' 分后重置';
+  if (sec >= 60) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒后重置';
+  return sec + ' 秒后重置';
+}
+
+function meterBlock(label, m) {
+  const barCls = m.limited || m.percent >= 90 ? 'bad' : (m.percent >= 75 ? 'warn' : '');
+  const width = Math.min(100, Math.max(0, m.percent));
+  return '<div class="meter">' +
+    '<div class="mhead"><span>' + label + '</span><span class="pct">' + m.percent + '%</span></div>' +
+    '<div class="bar"><i class="' + barCls + '" style="width:' + width + '%"></i></div>' +
+    '<div class="mfoot">' + (m.limited ? '已达到上限' : fmtReset(m.reset_in)) + '</div></div>';
+}
+
+function stateHtml(a) {
+  const st = a.state || {};
+  if (st.err === -1) return '<div class="note">尚未获取数据</div>';
+  if (st.err !== 0) {
+    const msg = ERR[st.err] || ('错误 ' + st.err);
+    return '<div class="note err">读取失败：' + esc(msg) + (st.http ? ' (HTTP ' + st.http + ')' : '') + '</div>';
+  }
+  if (a.type === 'deepseek') {
+    const curName = esc(st.currency || 'CNY');
+    let html = '<div class="dsbal"><span class="cur">' + curName + '</span>' + Number(st.total).toFixed(2) + '</div>' +
+      '<div class="dsbreak">赠金 ' + Number(st.granted).toFixed(2) + ' · 充值 ' + Number(st.topped_up).toFixed(2) + '</div>';
+    if (!st.available) html += '<div class="note err">账户余额不足或不可用</div>';
+    return html;
+  }
+  return meterBlock('5 小时窗口', st.rolling) + meterBlock('每周', st.weekly) + meterBlock('每月', st.monthly);
+}
+
+function applyStatus(s) {
+  cur = s;
+  $('fw').textContent = 'v' + s.fw;
+
+  const badge = $('connBadge');
+  if (s.mode === 'ap') { badge.textContent = '配网模式'; badge.className = 'badge warn'; }
+  else if (s.connected) { badge.textContent = '已连接'; badge.className = 'badge ok'; }
+  else { badge.textContent = '未连接'; badge.className = 'badge bad'; }
+
+  $('metaLine').textContent = 'IP ' + (s.ip || '—') + ' · WiFi ' + (s.ssid || '未配置');
+
+  const list = $('statusList');
+  const accounts = s.accounts || [];
+  if (accounts.length === 0) {
+    list.innerHTML = '';
+    $('usageNote').className = 'note err';
+    $('usageNote').textContent = '尚未添加数据源账号，请在下方填写 API Key 并保存';
+  } else {
+    list.innerHTML = accounts.map((a) => {
+      const st = a.state || {};
+      const age = (st.err === 0 && st.age >= 0) ? ('<div class="note">上次更新：' + st.age + ' 秒前</div>') : '';
+      return '<div class="acct"><div class="acct-head"><span class="acct-name">' + esc(a.name) +
+        '</span><span class="chip">' + (TYPE_NAME[a.type] || esc(a.type)) + '</span></div>' +
+        stateHtml(a) + age + '</div>';
+    }).join('');
+    $('usageNote').className = 'note';
+    $('usageNote').textContent = 'OLED 轮换间隔 ' + s.rotate + ' 秒 · 数据刷新间隔 ' + s.refresh + ' 秒';
+  }
+
+  if (!editorInit) {
+    editorInit = true;
+    $('rotate').value = s.rotate;
+    $('refresh').value = s.refresh;
+    $('langSel').value = 'zh';
+    const led = s.led || {};
+    $('ledMode').value = led.mode || 'status';
+    $('ledBright').value = led.brightness || 50;
+    updateLedUi();
+    accts = accounts.map((a, i) => ({ type: a.type, name: a.name, key_hint: a.key_hint, old: i }));
+    if (accts.length === 0) accts.push({ type: 'opencode', name: '', key_hint: '', old: null });
+    renderEditor();
+  }
+}
+
+function renderEditor() {
+  const box = $('accList');
+  box.innerHTML = '';
+  accts.forEach((a, idx) => {
+    const row = document.createElement('div');
+    row.className = 'accRow';
+    row.innerHTML =
+      '<div class="inline">' +
+        '<select class="aType">' +
+          '<option value="opencode">OpenCode Go 订阅</option>' +
+          '<option value="deepseek">DeepSeek 余额</option>' +
+        '</select>' +
+        '<button type="button" class="ghost del">删除</button>' +
+      '</div>' +
+      '<input class="aName" maxlength="23" placeholder="显示名称（英文/数字）" autocomplete="off">' +
+      '<input class="aKey" type="password" placeholder="API Key' + (a.old !== null ? '（留空保持不变）' : '') + '" autocomplete="off">' +
+      '<div class="hint"></div>';
+    row.querySelector('.aType').value = a.type;
+    row.querySelector('.aName').value = a.name || '';
+    row.querySelector('.aKey').value = a.key || '';
+    row.querySelector('.hint').textContent = a.key_hint ? ('当前 Key：' + a.key_hint) : '尚未设置 Key';
+    if (a.old === null) row.querySelector('.aKey').placeholder = 'API Key';
+
+    row.querySelector('.aType').addEventListener('change', (e) => {
+      accts[idx].type = e.target.value;
+      if (!accts[idx].name) row.querySelector('.aName').placeholder = '显示名称（默认 ' + TYPE_NAME[e.target.value] + '）';
+    });
+    row.querySelector('.aName').addEventListener('input', (e) => { accts[idx].name = e.target.value; });
+    row.querySelector('.aKey').addEventListener('input', (e) => { accts[idx].key = e.target.value; });
+    row.querySelector('.del').addEventListener('click', () => { accts.splice(idx, 1); renderEditor(); });
+    box.appendChild(row);
+  });
+}
+
+$('addAcc').addEventListener('click', () => {
+  if (accts.length >= 6) { alert('最多 6 个账号'); return; }
+  accts.push({ type: 'opencode', name: '', key_hint: '', old: null, key: '' });
+  renderEditor();
+});
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/status', { cache: 'no-store' });
+    applyStatus(await r.json());
+  } catch (e) {
+    $('connBadge').textContent = '连接中断';
+    $('connBadge').className = 'badge bad';
+  }
+}
+
+$('langSel').addEventListener('change', (e) => { location.href = '/?lang=' + e.target.value; });
+$('ledMode').addEventListener('change', updateLedUi);
+$('ledBright').addEventListener('input', updateLedUi);
+
+$('cfg').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('msg'), btn = $('saveBtn');
+  const accounts = accts.map((a) => ({
+    type: a.type,
+    name: (a.name || '').trim(),
+    key: (a.key || '').trim(),
+    old: a.old,
+  }));
+  for (const a of accounts) {
+    if (!a.key && (a.old === null || a.old === undefined)) {
+      msg.className = 'msg err';
+      msg.textContent = '新增的账号必须填写 API Key';
+      return;
+    }
+  }
+  const payload = {
+    refresh: Number($('refresh').value) || 60,
+    rotate: Number($('rotate').value) || 10,
+    lang: $('langSel').value,
+    led: {
+      mode: $('ledMode').value,
+      brightness: Number($('ledBright').value) || 50,
+    },
+    accounts: accounts,
+  };
+  btn.disabled = true;
+  msg.className = 'msg';
+  msg.textContent = '正在保存…';
+  try {
+    const r = await fetch('/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error('save failed');
+    msg.className = 'msg ok';
+    msg.textContent = '已保存并立即生效，设备正在按新配置刷新数据。';
+    btn.disabled = false;
+    editorInit = false;
+    await refreshStatus();
+  } catch (err) {
+    btn.disabled = false;
+    msg.className = 'msg err';
+    msg.textContent = '保存失败，请重试';
+  }
+});
+
+(async () => {
+  await refreshStatus();
+  setInterval(refreshStatus, 5000);
+})();
+</script>
+</body>
+</html>

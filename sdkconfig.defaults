@@ -1,0 +1,28 @@
+# Target board: ESP32-C3 Zero (4MB flash)
+CONFIG_IDF_TARGET="esp32c3"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Larger main task stack: TLS handshakes happen on the main task
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
+
+# Console over the native USB-Serial-JTAG port
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# SNTP servers
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+
+# HTTPS certificate bundle for opencode.ai
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# App partition big enough for TLS + web UI + fonts
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# Optimize for size
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# FreeRTOS tick rate for smoother UI timing
+CONFIG_FREERTOS_HZ=1000
+
+# Keep logs informative but not noisy
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

@@ -1,0 +1,31 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "settings.c"
+        "display.c"
+        "fonts_data.c"
+        "led.c"
+        "usage.c"
+        "ui.c"
+        "web.c"
+    INCLUDE_DIRS "."
+    EMBED_TXTFILES
+        "www/index_zh.html"
+        "www/index_en.html"
+        "www/portal_zh.html"
+        "www/portal_en.html"
+    REQUIRES
+        esp_wifi
+        esp_netif
+        esp_event
+        nvs_flash
+        esp_http_client
+        esp_http_server
+        esp_driver_i2c
+        esp_driver_rmt
+        esp_driver_gpio
+        esp_timer
+        json
+        mbedtls
+        lwip
+)
