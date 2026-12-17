@@ -106,8 +106,8 @@ main/
                     多账号轮换（含滑动动画）与逐账号抓取循环
   config.h          管脚、AP、两个数据端点、默认值与上下限
   settings.c/.h     NVS 配置（ssid/pass/refresh/rotate/lang/led + 最多 6 个账号）
-  display.c/.h      SSD1306 I2C 驱动、帧缓冲/离屏缓冲、滑动动画合成、ASCII 8×8 / 12px（1.5×）与 CJK 16×16 绘制
-  fonts_data.c/.h   由 tools/gen_fonts.py 生成的字体数据（英文 8×8 + 42 个中文字 16×16）
+  display.c/.h      SSD1306 I2C 驱动、帧缓冲/离屏缓冲、滑动动画合成、等宽 ASCII 8×8 / 12px（1.5×）与 CJK 16×16 绘制
+  fonts_data.c/.h   由 tools/gen_fonts.py 生成的等宽字体数据（英文 8×8 固定单元 + 42 个中文字 16×16）
   led.c/.h          WS2812（RMT copy encoder）
   usage.c/.h        通用 HTTPS GET + cJSON：OpenCode Go 用量解析、DeepSeek 余额解析
   ui.c/.h           OLED 界面：顶部标题条、OpenCode 页、DeepSeek 页、账号错误页、消息页、配网页

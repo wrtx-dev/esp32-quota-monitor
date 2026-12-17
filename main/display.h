@@ -19,14 +19,14 @@ void display_pixel(int x, int y, bool on);
 void display_fill_rect(int x, int y, int w, int h, bool on);
 void display_rect(int x, int y, int w, int h, bool on);
 
-// ASCII text (8x8 glyphs, scaled). Returns the drawn width in pixels.
+// Monospaced ASCII text (8x8 cells, fixed 8*scale advance). Returns the drawn width in pixels.
 int display_ascii_width(const char *s, int scale);
 int display_text_ascii(int x, int y, const char *s, int scale);
 int display_text_ascii_centered(int y, const char *s, int scale);
 // Right-aligns text so that it ends at x_right (inclusive). Returns start x.
 int display_text_ascii_right(int x_right, int y, const char *s, int scale);
 
-// 12px tall ASCII text (8x8 font upscaled 1.5x) for labels and percentages.
+// Monospaced 12px ASCII text (8x8 cell upscaled 1.5x, fixed 12px advance).
 int display_text_ascii_12_width(const char *s);
 int display_text_ascii_12(int x, int y, const char *s);
 int display_text_ascii_12_centered(int y, const char *s);

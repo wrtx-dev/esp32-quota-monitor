@@ -7,10 +7,9 @@
 #define FONT_ASCII_LAST 0x7E
 #define FONT_ASCII_COUNT (FONT_ASCII_LAST - FONT_ASCII_FIRST + 1)
 
-// 8x8 glyphs, one byte per row, bit0 = leftmost pixel.
+// Monospaced 8x8 glyphs, one byte per row, bit0 = leftmost pixel.
+// Every character occupies a fixed 8px cell.
 extern const uint8_t font_ascii[FONT_ASCII_COUNT][8];
-// proportional advance width (in pixels) for each glyph.
-extern const uint8_t font_ascii_width[FONT_ASCII_COUNT];
 
 #define FONT_CJK_SIZE 16
 

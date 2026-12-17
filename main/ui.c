@@ -250,14 +250,14 @@ void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t index, uint8_t 
         char amt[24];
         snprintf(amt, sizeof(amt), "%.2f", u->ds_total);
         const char *cur = u->ds_currency[0] ? u->ds_currency : "CNY";
+        int gap = 5;
+        int cur_w = display_ascii_width(cur, 1);
         int scale = 2;
         int amt_w = display_ascii_width(amt, scale);
-        if (amt_w > OLED_WIDTH - 4) {
+        if (amt_w + gap + cur_w > OLED_WIDTH - 2) {
             scale = 1;
             amt_w = display_ascii_width(amt, scale);
         }
-        int cur_w = display_ascii_width(cur, 1);
-        int gap = 5;
         int total_w = amt_w + gap + cur_w;
         int x0 = (OLED_WIDTH - total_w) / 2;
         if (x0 < 0) x0 = 0;

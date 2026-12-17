@@ -103,24 +103,7 @@ def main():
     ascii_glyphs = load_ascii()
     cjk_glyphs = load_cjk(font_path)
 
-    # Normalise glyphs so the ink starts at column 0 and record ink widths.
-    widths = []
-    norm = []
-    for g in ascii_glyphs:
-        if not any(g):
-            norm.append(g)
-            widths.append(3)  # space
-            continue
-        left = 0
-        while left < 7 and all(((row >> left) & 1) == 0 for row in g):
-            left += 1
-        shifted = [(row >> left) & 0xFF for row in g]
-        w = 8 - left
-        while w > 1 and all(((row >> (w - 1)) & 1) == 0 for row in shifted):
-            w -= 1
-        norm.append(shifted)
-        widths.append(w)
-    ascii_glyphs = norm
+    # Glyphs stay in their original 8x8 cells (monospaced layout).
 
     c_path = os.path.join(ROOT, "main", "fonts_data.c")
     h_path = os.path.join(ROOT, "main", "fonts_data.h")
@@ -135,10 +118,9 @@ def main():
 #define FONT_ASCII_LAST 0x7E
 #define FONT_ASCII_COUNT (FONT_ASCII_LAST - FONT_ASCII_FIRST + 1)
 
-// 8x8 glyphs, one byte per row, bit0 = leftmost pixel.
+// Monospaced 8x8 glyphs, one byte per row, bit0 = leftmost pixel.
+// Every character occupies a fixed 8px cell.
 extern const uint8_t font_ascii[FONT_ASCII_COUNT][8];
-// proportional advance width (in pixels) for each glyph.
-extern const uint8_t font_ascii_width[FONT_ASCII_COUNT];
 
 #define FONT_CJK_SIZE %d
 
@@ -164,9 +146,6 @@ const font_cjk_glyph_t *font_cjk_find(uint16_t cp);
                 ch = "backslash"
             f.write("    {%s}, // '%s'\n" % (", ".join("0x%02X" % v for v in g), ch))
         f.write("};\n\n")
-        f.write("const uint8_t font_ascii_width[FONT_ASCII_COUNT] = {\n    ")
-        f.write(", ".join(str(w) for w in widths))
-        f.write("\n};\n\n")
         f.write("const font_cjk_glyph_t font_cjk[FONT_CJK_COUNT] = {\n")
         for cp, rows in sorted(cjk_glyphs):
             f.write("    {0x%04X, {%s}}, // %s\n" % (cp, ", ".join("0x%04X" % r for r in rows), chr(cp)))

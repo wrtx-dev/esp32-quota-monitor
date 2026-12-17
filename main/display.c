@@ -181,20 +181,21 @@ void display_rect(int x, int y, int w, int h, bool on)
     }
 }
 
-static inline int ascii_glyph_width(char c)
+// Monospaced 8px ASCII cell (every glyph occupies the full 8x8 cell).
+#define ASCII_CELL 8
+// 12px ASCII font: the 8x8 cell upscaled 1.5x, fixed 12px advance.
+#define ASCII12_CELL 12
+
+static inline char ascii_sanitize(char c)
 {
-    if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) c = '?';
-    return font_ascii_width[c - FONT_ASCII_FIRST];
+    if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) return '?';
+    return c;
 }
 
 int display_ascii_width(const char *s, int scale)
 {
     if (!s || !*s) return 0;
-    int w = 0;
-    for (const char *p = s; *p; p++) {
-        w += (ascii_glyph_width(*p) + 1) * scale;
-    }
-    return w - scale;  // no trailing gap after the last glyph
+    return (int)strlen(s) * ASCII_CELL * scale;
 }
 
 int display_text_ascii(int x, int y, const char *s, int scale)
@@ -202,21 +203,20 @@ int display_text_ascii(int x, int y, const char *s, int scale)
     if (!s) return 0;
     int start = x;
     for (const char *p = s; *p; p++) {
-        char c = *p;
-        if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) c = '?';
+        char c = ascii_sanitize(*p);
         const uint8_t *glyph = font_ascii[c - FONT_ASCII_FIRST];
-        int gw = font_ascii_width[c - FONT_ASCII_FIRST];
         for (int row = 0; row < 8; row++) {
             uint8_t bits = glyph[row];
-            for (int col = 0; col < gw; col++) {
+            if (!bits) continue;
+            for (int col = 0; col < ASCII_CELL; col++) {
                 if ((bits >> col) & 1) {
                     display_fill_rect(x + col * scale, y + row * scale, scale, scale, true);
                 }
             }
         }
-        x += (gw + 1) * scale;
+        x += ASCII_CELL * scale;
     }
-    return x - start - scale;
+    return x - start;
 }
 
 int display_text_ascii_centered(int y, const char *s, int scale)
@@ -234,20 +234,10 @@ int display_text_ascii_right(int x_right, int y, const char *s, int scale)
     return x;
 }
 
-// 8px glyph width scaled to 12px height (1.5x nearest neighbour).
-static inline int ascii12_glyph_w(int w8)
-{
-    return (w8 * 3 + 1) / 2;
-}
-
 int display_text_ascii_12_width(const char *s)
 {
     if (!s || !*s) return 0;
-    int w = 0;
-    for (const char *p = s; *p; p++) {
-        w += ascii12_glyph_w(ascii_glyph_width(*p)) + 2;
-    }
-    return w - 2;
+    return (int)strlen(s) * ASCII12_CELL;
 }
 
 int display_text_ascii_12(int x, int y, const char *s)
@@ -255,22 +245,20 @@ int display_text_ascii_12(int x, int y, const char *s)
     if (!s) return 0;
     int start = x;
     for (const char *p = s; *p; p++) {
-        char c = *p;
-        if (c < FONT_ASCII_FIRST || c > FONT_ASCII_LAST) c = '?';
+        char c = ascii_sanitize(*p);
         const uint8_t *glyph = font_ascii[c - FONT_ASCII_FIRST];
-        int w8 = font_ascii_width[c - FONT_ASCII_FIRST];
-        int dw = ascii12_glyph_w(w8);
-        for (int dy = 0; dy < 12; dy++) {
+        for (int dy = 0; dy < ASCII12_CELL; dy++) {
             uint8_t bits = glyph[dy * 2 / 3];
-            for (int dx = 0; dx < dw; dx++) {
+            if (!bits) continue;
+            for (int dx = 0; dx < ASCII12_CELL; dx++) {
                 if ((bits >> (dx * 2 / 3)) & 1) {
                     display_pixel(x + dx, y + dy, true);
                 }
             }
         }
-        x += dw + 2;
+        x += ASCII12_CELL;
     }
-    return x - start - 2;
+    return x - start;
 }
 
 int display_text_ascii_12_centered(int y, const char *s)

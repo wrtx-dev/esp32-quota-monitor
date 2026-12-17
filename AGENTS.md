@@ -39,7 +39,7 @@
 | `main/config.h` | 管脚、AP 名称/密码、数据端点、默认值与上下限 |
 | `main/settings.c/.h` | NVS 配置（WiFi、刷新/轮换间隔、语言、LED、最多 6 个账号），互斥快照存取 |
 | `main/display.c/.h` | SSD1306 I2C 驱动、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
-| `main/fonts_data.c/.h` | **生成文件**：8×8 英文 + 16×16 中文子集（不要手改） |
+| `main/fonts_data.c/.h` | **生成文件**：等宽字体数据（8×8 英文单元 + 16×16 中文子集，不要手改） |
 | `main/led.c/.h` | WS2812（RMT copy encoder）底层输出 |
 | `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |
 | `main/ui.c/.h` | OLED 各页面：标题条、OpenCode 页、限额用尽页、DeepSeek 页、错误页、消息页、配网页 |
@@ -71,7 +71,8 @@
 - OpenCode 任一窗口额度用尽（`limited` 或百分比 ≥100%）时显示限额用尽页（`已限流 / LIMITED` + 16px 倒计时 + `后重置 / TO RESET`），倒计时取所有用尽窗口最晚的 `resetsAt`，不再绘制任何进度条。
 
 ### 字体
-- 英文：`font_ascii` 8×8（bit0 为最左列，已归一化去掉左侧空列，宽度表为墨迹宽度）；12px 字号是把 8×8 最近邻放大 1.5×（`display_text_ascii_12*`）。
+- 全部字体等宽（固定步进）：英文 `font_ascii` 8×8 保留原始单元内位置（bit0 为最左列），每个字符固定 8px 单元（`scale` 时 8×scale），不再按字形修剪宽度；12px 字号把 8×8 最近邻放大 1.5×，步进固定 12px（`display_text_ascii_12*`）；中文 16×16 步进固定 16px。
+- `display_ascii_width()` / `display_text_ascii_12_width()` 返回 `字符数 × 单元宽度`；字号/步进常量在 `display.c`（`ASCII_CELL=8`、`ASCII12_CELL=12`、`FONT_CJK_SIZE=16`）。
 - 中文：16×16 子集 `font_cjk`（bit15 为最左列），只包含界面实际用到的字。
 - 新增中文文案必须：把字加入 `tools/gen_fonts.py` 的 `CJK_CHARS` → 运行脚本重新生成 `main/fonts_data.c`（提交生成物）；不得手改生成文件。
 
