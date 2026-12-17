@@ -1,6 +1,8 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
+#include <time.h>
 
 #include "esp_log.h"
 #include "esp_system.h"
@@ -238,6 +240,7 @@ static void portal_run(void)
 
     web_set_net(true, false, "192.168.4.1");
     web_dns_start();
+    display_set_power(true);
     ui_portal_screen();
 
     uint32_t start = now_ms();
@@ -258,6 +261,62 @@ static void portal_run(void)
 // ---------------------------------------------------------------------------
 // Monitor loop
 // ---------------------------------------------------------------------------
+
+// How long auto rotation stays paused after a manual BOOT page switch.
+#define AUTO_ROTATE_PAUSE_MS 30000
+// Minimum history span (seconds) before a depletion prediction is shown.
+#define TREND_MIN_SPAN_SEC 60
+
+typedef enum { PAGE_SUMMARY = 0, PAGE_USAGE, PAGE_TREND } page_kind_t;
+typedef enum { DISP_PAGE = 0, DISP_CLOCK, DISP_OFF } disp_mode_t;
+
+static history_t s_hist[MAX_ACCOUNTS];
+
+static uint8_t total_pages(uint8_t count)
+{
+    if (count == 0) return 0;
+    return (uint8_t)((count >= 2 ? 1 : 0) + count * 2);
+}
+
+static void resolve_page(uint8_t p, uint8_t count, page_kind_t *kind, uint8_t *acc)
+{
+    if (count >= 2) {
+        if (p == 0) {
+            *kind = PAGE_SUMMARY;
+            *acc = 0;
+            return;
+        }
+        p--;
+    }
+    *acc = (uint8_t)(p / 2);
+    *kind = ((p % 2) == 0) ? PAGE_USAGE : PAGE_TREND;
+}
+
+static void hist_push(history_t *h, int32_t value, uint32_t ts)
+{
+    h->s[h->head].value = value;
+    h->s[h->head].ts = ts;
+    h->head = (uint8_t)((h->head + 1) % HIST_LEN);
+    if (h->count < HIST_LEN) h->count++;
+}
+
+static void record_history(history_t *h, uint8_t type, const account_result_t *r)
+{
+    if (r->err != USAGE_OK) return;
+    int32_t val;
+    if (type == ACC_TYPE_DEEPSEEK) {
+        val = (int32_t)(r->ds_total * 100.0 + (r->ds_total >= 0 ? 0.5 : -0.5));
+        if (val < 0) val = 0;
+    } else {
+        int p = r->rolling.percent;
+        if (r->weekly.percent > p) p = r->weekly.percent;
+        if (r->monthly.percent > p) p = r->monthly.percent;
+        val = (int32_t)p * 100;
+    }
+    time_t t = time(NULL);
+    uint32_t ts = (t >= 1700000000) ? (uint32_t)t : 0;
+    hist_push(h, val, ts);
+}
 
 static void led_for_accounts(const settings_t *cfg, const account_result_t *results, bool net)
 {
@@ -336,8 +395,64 @@ static void led_update(const settings_t *cfg, const account_result_t *results, b
     }
 }
 
-// How long auto rotation stays paused after a manual BOOT page switch.
-#define AUTO_ROTATE_PAUSE_MS 30000
+// One-line summary for the standby clock: the most critical account.
+static void build_clock_summary(const settings_t *cfg, const account_result_t *results,
+                                bool net, char *out, size_t n)
+{
+    if (!net) {
+        snprintf(out, n, "NO WIFI");
+        return;
+    }
+    if (cfg->account_count == 0) {
+        snprintf(out, n, "NO ACCOUNT");
+        return;
+    }
+
+    int best = -1;
+    int best_score = -1;
+    for (uint8_t i = 0; i < cfg->account_count; i++) {
+        const account_result_t *r = &results[i];
+        if (r->err != USAGE_OK) continue;
+        int score;
+        if (cfg->accounts[i].type == ACC_TYPE_DEEPSEEK) {
+            score = !r->ds_available ? 1000 : (r->ds_total <= 10.0 ? 900 : 100);
+        } else {
+            int p = r->rolling.percent;
+            if (r->weekly.percent > p) p = r->weekly.percent;
+            if (r->monthly.percent > p) p = r->monthly.percent;
+            bool maxed = p >= 100 || r->rolling.limited || r->weekly.limited || r->monthly.limited;
+            score = maxed ? 1100 : p;
+        }
+        if (score > best_score) {
+            best_score = score;
+            best = i;
+        }
+    }
+    if (best < 0) {
+        snprintf(out, n, "NO DATA");
+        return;
+    }
+
+    const account_result_t *r = &results[best];
+    char val[16];
+    if (cfg->accounts[best].type == ACC_TYPE_DEEPSEEK) {
+        if (!r->ds_available) snprintf(val, sizeof(val), "N/A");
+        else snprintf(val, sizeof(val), "%.2f", r->ds_total);
+    } else {
+        int p = r->rolling.percent;
+        if (r->weekly.percent > p) p = r->weekly.percent;
+        if (r->monthly.percent > p) p = r->monthly.percent;
+        bool maxed = p >= 100 || r->rolling.limited || r->weekly.limited || r->monthly.limited;
+        if (maxed) snprintf(val, sizeof(val), "MAX");
+        else snprintf(val, sizeof(val), "%d%%", p);
+    }
+    int max_name = 15 - (int)strlen(val) - 1;
+    if (max_name < 3) max_name = 3;
+    char name[ACC_NAME_LEN + 1];
+    snprintf(name, sizeof(name), "%s", cfg->accounts[best].name);
+    if ((int)strlen(name) > max_name) name[max_name] = '\0';
+    snprintf(out, n, "%.*s %.*s", max_name, name, 11, val);
+}
 
 static void render_page(uint8_t lang, const settings_t *cfg, const account_result_t *results,
                         uint8_t page, bool net, bool animate)
@@ -352,19 +467,33 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
         ui_message_screen(lang, UI_MSG_NO_NETWORK, cfg->ssid);
         return;
     }
-    if (page >= cfg->account_count) page = 0;
-    const account_t *acc = &cfg->accounts[page];
-    const account_result_t *r = &results[page];
+    uint8_t tp = total_pages(cfg->account_count);
+    if (tp == 0) return;
+    if (page >= tp) page = 0;
+
+    page_kind_t kind;
+    uint8_t ai;
+    resolve_page(page, cfg->account_count, &kind, &ai);
 
     if (animate) display_alt_begin();
-    if (r->err == USAGE_OK) {
-        if (acc->type == ACC_TYPE_DEEPSEEK) {
-            ui_deepseek_screen(lang, acc->name, page, cfg->account_count, r);
-        } else {
-            ui_usage_screen(lang, acc->name, page, cfg->account_count, r);
-        }
+    if (kind == PAGE_SUMMARY) {
+        ui_summary_screen(lang, cfg, results, page, tp);
     } else {
-        ui_error_from_usage(lang, acc->name, page, cfg->account_count, r);
+        const account_t *acc = &cfg->accounts[ai];
+        const account_result_t *r = &results[ai];
+        if (kind == PAGE_USAGE) {
+            if (r->err == USAGE_OK) {
+                if (acc->type == ACC_TYPE_DEEPSEEK) {
+                    ui_deepseek_screen(lang, acc->name, page, tp, r);
+                } else {
+                    ui_usage_screen(lang, acc->name, page, tp, r);
+                }
+            } else {
+                ui_error_from_usage(lang, acc->name, page, tp, r);
+            }
+        } else {
+            ui_trend_screen(lang, acc->name, page, tp, acc->type, r, &s_hist[ai]);
+        }
     }
     if (animate) display_alt_slide(6, 18);
 }
@@ -380,25 +509,31 @@ static void monitor_loop(void)
     account_result_t results[MAX_ACCOUNTS];
     memset(results, 0, sizeof(results));
     for (int i = 0; i < MAX_ACCOUNTS; i++) results[i].err = USAGE_ERR_NET;
+    memset(s_hist, 0, sizeof(s_hist));
 
     settings_t cfg;
     settings_get(&cfg);
+    display_set_contrast(cfg.screen_contrast);
 
     uint8_t page = 0;
-    uint32_t last_rotate = now_ms();
-    uint32_t next_cycle = last_rotate;
-    bool cycle_active = false;
-    bool cycle_had_error = false;
-    uint8_t fetch_i = 0;
+    uint32_t start_ms = now_ms();
+    uint32_t last_rotate = start_ms;
+    uint32_t next_cycle = start_ms;
     uint32_t last_render = 0;
     uint32_t last_reconnect = 0;
     uint32_t last_led = 0;
+    uint32_t last_input = start_ms;
+    bool cycle_active = false;
+    bool cycle_had_error = false;
+    uint8_t fetch_i = 0;
     bool first = true;
     bool led_fetching = false;
     bool net_state = true;
     bool animate_next = false;
     bool auto_paused = false;      // paused by a manual BOOT page switch
     uint32_t last_manual = 0;
+    disp_mode_t disp = DISP_PAGE;
+    uint8_t applied_contrast = cfg.screen_contrast;
     settings_t prev;
     memset(&prev, 0, sizeof(prev));
 
@@ -407,10 +542,16 @@ static void monitor_loop(void)
         settings_get(&cfg);
         uint8_t lang = cfg.lang;
         uint8_t count = cfg.account_count;
+        uint8_t tp = total_pages(count);
+
+        if (cfg.screen_contrast != applied_contrast) {
+            applied_contrast = cfg.screen_contrast;
+            display_set_contrast(applied_contrast);
+        }
 
         // Settings changed from the LAN web page (or first iteration):
-        // only reset the fetch state when accounts/refresh changed; LED or
-        // language tweaks are applied in place.
+        // only reset the fetch state when accounts/refresh changed; LED,
+        // screen or language tweaks are applied in place.
         if (first || web_consume_config_changed()) {
             bool reset_all = first;
             if (!first) {
@@ -420,6 +561,10 @@ static void monitor_loop(void)
                     reset_all = true;
                 }
                 if (cfg.lang != prev.lang) last_render = 0;
+                // Web activity counts as user interaction: wake the screen.
+                last_input = now;
+                if (disp == DISP_OFF) display_set_power(true);
+                disp = DISP_PAGE;
             }
             ESP_LOGI(TAG, "config applied%s: accounts=%u refresh=%lu rotate=%u lang=%u led=%u",
                      reset_all ? " (reset)" : "", count,
@@ -427,6 +572,7 @@ static void monitor_loop(void)
             if (reset_all) {
                 memset(results, 0, sizeof(results));
                 for (int i = 0; i < MAX_ACCOUNTS; i++) results[i].err = USAGE_ERR_NET;
+                memset(s_hist, 0, sizeof(s_hist));
                 web_reset_accounts();
                 page = 0;
                 last_rotate = now;
@@ -442,6 +588,9 @@ static void monitor_loop(void)
         }
 
         btn_event_t btn = button_poll();
+        bool was_page = (disp == DISP_PAGE);
+
+        if (btn != BTN_NONE) last_input = now;
 
         if (btn == BTN_LONG) {
             ESP_LOGI(TAG, "long press: switching to provisioning portal");
@@ -450,9 +599,13 @@ static void monitor_loop(void)
             return;
         }
         if (btn == BTN_SHORT) {
-            if (count > 1) {
+            if (!was_page) {
+                // Waking from clock / screen off only: no page change.
+                last_render = 0;
+                animate_next = false;
+            } else if (tp > 1) {
                 ESP_LOGI(TAG, "short press: next page, auto rotation paused");
-                page = (page + 1) % count;
+                page = (uint8_t)((page + 1) % tp);
                 last_rotate = now;
                 auto_paused = true;
                 last_manual = now;
@@ -482,8 +635,27 @@ static void monitor_loop(void)
             net_state = true;
         }
 
+        // Idle handling: standby clock, then screen off.
+        uint32_t idle = now - last_input;
+        disp_mode_t want = DISP_PAGE;
+        if (cfg.screen_timeout_sec > 0 && idle >= (uint32_t)cfg.screen_timeout_sec * 1000UL) {
+            want = DISP_OFF;
+        } else if (cfg.clock_timeout_sec > 0 && idle >= (uint32_t)cfg.clock_timeout_sec * 1000UL) {
+            want = DISP_CLOCK;
+        }
+        if (want != disp) {
+            if (disp == DISP_OFF && want != DISP_OFF) display_set_power(true);
+            if (want == DISP_OFF) display_set_power(false);
+            if (want == DISP_PAGE) {
+                last_rotate = now;
+                animate_next = false;
+            }
+            disp = want;
+            last_render = 0;
+        }
+
         // Auto rotation resumes after a quiet period following a manual page switch.
-        if (auto_paused && (count <= 1 ||
+        if (auto_paused && (tp <= 1 ||
                             (uint32_t)(now - last_manual) >= AUTO_ROTATE_PAUSE_MS)) {
             auto_paused = false;
             last_rotate = now;
@@ -491,10 +663,10 @@ static void monitor_loop(void)
         }
 
         // Rotate OLED pages.
-        if (!auto_paused && count > 1 &&
+        if (!auto_paused && disp == DISP_PAGE && tp > 1 &&
             (uint32_t)(now - last_rotate) >= (uint32_t)cfg.rotate_sec * 1000) {
             last_rotate = now;
-            page = (page + 1) % count;
+            page = (uint8_t)((page + 1) % tp);
             animate_next = true;
             last_render = 0;
         }
@@ -535,7 +707,11 @@ static void monitor_loop(void)
                 } else {
                     err = usage_fetch(acc->api_key, r);
                 }
-                if (err != USAGE_OK) cycle_had_error = true;
+                if (err != USAGE_OK) {
+                    cycle_had_error = true;
+                } else {
+                    record_history(&s_hist[fetch_i], acc->type, r);
+                }
                 web_update_account(fetch_i, r);
 
                 led_fetching = false;
@@ -544,11 +720,21 @@ static void monitor_loop(void)
             }
         }
 
-        if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
-            render_page(lang, &cfg, results, page, net, animate_next);
-            animate_next = false;
-            last_render = now_ms();
-            if (last_render == 0) last_render = 1;
+        if (disp == DISP_CLOCK) {
+            if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
+                char summary[32];
+                build_clock_summary(&cfg, results, net, summary, sizeof(summary));
+                ui_clock_screen(cfg.tz_offset, summary);
+                last_render = now_ms();
+                if (last_render == 0) last_render = 1;
+            }
+        } else if (disp == DISP_PAGE) {
+            if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
+                render_page(lang, &cfg, results, page, net, animate_next);
+                animate_next = false;
+                last_render = now_ms();
+                if (last_render == 0) last_render = 1;
+            }
         }
 
         if ((uint32_t)(now - last_led) >= 40) {
@@ -586,6 +772,7 @@ void app_main(void)
 
     settings_t cfg;
     settings_get(&cfg);
+    display_set_contrast(cfg.screen_contrast);
 
     if (cfg.ssid[0]) {
         ui_message_screen(cfg.lang, UI_MSG_CONNECTING, cfg.ssid);

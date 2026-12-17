@@ -22,6 +22,10 @@ static void load_locked(void)
     s_settings.lang = LANG_ZH;
     s_settings.led_mode = LED_MODE_STATUS;
     s_settings.led_brightness = 50;
+    s_settings.screen_contrast = 207;
+    s_settings.clock_timeout_sec = 30;
+    s_settings.screen_timeout_sec = 0;
+    s_settings.tz_offset = 8;
 
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READONLY, &h) != ESP_OK) {
@@ -57,6 +61,21 @@ static void load_locked(void)
         if (u8 < 5) u8 = 5;
         if (u8 > 100) u8 = 100;
         s_settings.led_brightness = u8;
+    }
+    if (nvs_get_u8(h, "scr_c", &u8) == ESP_OK) {
+        if (u8 < 20) u8 = 20;
+        s_settings.screen_contrast = u8;
+    }
+    uint16_t u16;
+    if (nvs_get_u16(h, "clk_to", &u16) == ESP_OK && u16 <= 3600) {
+        s_settings.clock_timeout_sec = u16;
+    }
+    if (nvs_get_u16(h, "scr_to", &u16) == ESP_OK && u16 <= 3600) {
+        s_settings.screen_timeout_sec = u16;
+    }
+    int8_t tz;
+    if (nvs_get_i8(h, "tz", &tz) == ESP_OK && tz >= -12 && tz <= 14) {
+        s_settings.tz_offset = tz;
     }
 
     // Accounts are stored as a compact blob: type(1) + name(24) + key(160).
@@ -103,6 +122,10 @@ static bool save_locked(void)
     nvs_set_u8(h, "lang", s_settings.lang);
     nvs_set_u8(h, "ledm", s_settings.led_mode);
     nvs_set_u8(h, "ledbr", s_settings.led_brightness);
+    nvs_set_u8(h, "scr_c", s_settings.screen_contrast);
+    nvs_set_u16(h, "clk_to", s_settings.clock_timeout_sec);
+    nvs_set_u16(h, "scr_to", s_settings.screen_timeout_sec);
+    nvs_set_i8(h, "tz", s_settings.tz_offset);
     nvs_set_u8(h, "acount", s_settings.account_count);
     nvs_set_blob(h, "accs", s_settings.accounts, sizeof(s_settings.accounts));
     // drop legacy key once accounts are stored

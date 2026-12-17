@@ -16,7 +16,8 @@ static bool s_ready;
 static uint8_t s_fb[OLED_HEIGHT / 8][OLED_WIDTH];   // visible frame / draw target
 static uint8_t s_alt[OLED_HEIGHT / 8][OLED_WIDTH];  // off-screen frame for transitions
 static uint8_t s_old[OLED_HEIGHT / 8][OLED_WIDTH];  // snapshot of the previous frame
-static bool s_use_alt;                              // drawing into s_alt
+static bool s_use_alt;                              // drawing into s_alt (off-screen)
+static bool s_panel_on = true;                       // false while display is powered down
 
 static const uint8_t s_init_cmds[] = {
     0xAE,             // display off
@@ -99,9 +100,26 @@ void display_clear(void)
     else memset(s_fb, 0, sizeof(s_fb));
 }
 
-static void flush_main(void)
+void display_set_power(bool on)
 {
     if (!s_ready) return;
+    if (s_panel_on == on) return;
+    s_panel_on = on;
+    uint8_t cmd = on ? 0xAF : 0xAE;
+    write_cmds(&cmd, 1);
+}
+
+void display_set_contrast(uint8_t contrast)
+{
+    if (!s_ready) return;
+    if (contrast < 20) contrast = 20;
+    uint8_t cmds[2] = { 0x81, contrast };
+    write_cmds(cmds, sizeof(cmds));
+}
+
+static void flush_main(void)
+{
+    if (!s_ready || !s_panel_on) return;
     for (int page = 0; page < OLED_HEIGHT / 8; page++) {
         uint8_t cmd[4] = { 0x00, (uint8_t)(0xB0 | page), 0x00, 0x10 };
         i2c_master_transmit(s_dev, cmd, sizeof(cmd), 100);

@@ -39,15 +39,36 @@ Pinout (same wiring as the Arduino robot-eyes board):
   it shows `--` until NTP time sync has completed.
 - **DeepSeek page**: title strip + large 16px total balance (8px currency CNY/USD on the right), followed by
   `GRANT / TOPUP` (Chinese `赠金 / 充值`) rows; `UNAVAILABLE` when the balance cannot be used.
+- **Overview page (OVERVIEW)**: the first page when there are ≥ 2 accounts — one row per account (name + highest
+  percentage / DeepSeek balance; errors show `401`/`403`/`429`/`NET`/`ERR`, unavailable balance shows `N/A`);
+  up to 6 accounts on one screen.
+- **Trend page (one per account)**: title strip + 26px sparkline chart (last 36 fetches; fixed 0–100% scale for
+  OpenCode, auto-scaled for DeepSeek) + 12px current value + a **depletion prediction** in mixed 8/16px text:
+  - OpenCode: extrapolates from the recent sample rate; if 100% would be reached before quota reset it shows
+    `FULL IN 2h15m` (`2h15m后耗尽`), otherwise `OK BEFORE RESET` (`不会耗尽`); when exhausted it shows
+    `RESETS IN 3d4h` (`3d4h后重置`); with too few samples it shows `--`;
+  - DeepSeek: extrapolates from the balance drop rate — `EMPTY IN 50m0s` (`50m0s后耗尽`), `STABLE` (`不会耗尽`)
+    when not decreasing, `UNAVAILABLE` (`不可用`) when unusable, `--` with too few samples. Prediction needs at
+    least 2 samples spanning ≥ 60 seconds with a synced clock.
 - **Multiple accounts & rotation**:
-  - one OLED page per account, auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
+  - page table: `overview page (only with ≥ 2 accounts)` + `usage page` + `trend page` per account;
+    auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
   - page changes use a **horizontal slide animation** (~6 frames / 250 ms: the old page slides out left while the
     new page enters from the right starting with its left edge; composed from a framebuffer + off-screen buffer and
     flushed to I2C frame by frame);
-  - short-press BOOT: with several accounts, switch to the next page immediately (with slide animation) and
-    **pause auto rotation**; auto rotation resumes 30 seconds after the last press. With a single account it
-    triggers an immediate data refresh;
+  - short-press BOOT: switch to the next page immediately (with slide animation) and **pause auto rotation**;
+    auto rotation resumes 30 seconds after the last press;
   - hold BOOT for 3 seconds: enter WiFi setup mode.
+- **Standby clock + screen off** (idle time since the last button press, configurable on the web page):
+  - after the "standby clock" timeout (default 30 s, 0 = off) the OLED switches to a clock page: date + weekday,
+    a 24px `HH:MM` time, a divider and a one-line summary of the most critical account (`GO MAIN 78%`,
+    `DEEPSEEK 110.00`, `NO WIFI`, `NO DATA`);
+  - after the "screen off" timeout (default 0 = never, up to 3600 s) the panel is turned off via SSD1306 `0xAE`
+    and drawing stops (data keeps refreshing in the background);
+  - any BOOT press or saving the web config wakes the screen and resets the idle timer (the wake press does not
+    switch pages);
+  - timezone is configurable (UTC offset -12..14, default +8) and used to render local time;
+  - screen contrast is adjustable on the web page (slider 20–255, default 207, applied immediately).
 - **Onboard LED (WS2812) controllable from the web page**, five modes (persisted in NVS, applied immediately):
   - `Status indicator (default)`: breathing LED — blue = fetching, purple = setup mode, green = all good,
     yellow = any OpenCode window ≥ 75% or DeepSeek balance ≤ 10, red = ≥ 90% / rate-limited / balance
@@ -72,10 +93,12 @@ Pinout (same wiring as the Arduino robot-eyes board):
     - data refresh interval (15–3600 s, default 60 s)
     - UI language (Chinese / English); switching reloads the page in the new language immediately
     - onboard LED: mode (status / off / steady red / steady green / multi-colour blink) and brightness
+    - screen: contrast (20–255), standby clock timeout (0–3600 s), screen-off timeout (0–3600 s),
+      standby clock timezone (UTC -12..14)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
-- **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language
-  (stored in plain text — do not use on shared devices). A legacy single-key config is migrated into the first
+- **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED and
+  screen settings (stored in plain text — do not use on shared devices). A legacy single-key config is migrated into the first
   OpenCode account automatically.
 
 ## Build and flash
@@ -110,25 +133,28 @@ full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
      by the Go subscription)
    - `DeepSeek balance`: paste a DeepSeek platform API key (`sk-...`)
    Add more accounts as needed, adjust rotation/refresh intervals and language, then click "Save & apply now".
-5. The device immediately fetches all accounts and starts rotating (each page has the account name and page index
-   in its top strip, with slide animation on page changes). Short-press BOOT to switch pages manually (auto
-   rotation pauses and resumes 30 s after the last press); hold BOOT for 3 s to re-enter WiFi setup.
+5. The device immediately fetches all accounts and starts rotating (page 1 is the overview, followed by a usage
+   page and a trend page per account; every page shows the account name and page index in its top strip, and page
+   changes use the slide animation). Short-press BOOT to switch pages manually (auto rotation pauses and resumes
+   30 s after the last press); hold BOOT for 3 s to re-enter WiFi setup. After 30 s without input the OLED enters
+   the standby clock; press BOOT to wake.
 
 ## Project layout
 
 ```
 main/
   main.c            entry point, WiFi connect, provisioning, button, LED modes (status/off/red/green/rainbow),
-                    multi-account rotation (with slide animation) and per-account fetch loop
+                    page table and rotation (with slide animation), history samples and prediction,
+                    standby clock / screen off, per-account fetch loop
   config.h          pins, AP, endpoints, defaults and limits
-  settings.c/.h     NVS settings (ssid/pass/refresh/rotate/lang/led + up to 6 accounts)
-  display.c/.h      SSD1306 I2C driver, framebuffer/off-screen buffer, slide animation, monospaced
-                    ASCII 8×8 / 12px (1.5×) and CJK 16×16 drawing
-  fonts_data.c/.h   generated monospaced font data (8×8 ASCII cells + 42 CJK glyphs 16×16 with a 1px safe margin)
+  settings.c/.h     NVS settings (ssid/pass/refresh/rotate/lang/led/screen + up to 6 accounts)
+  display.c/.h      SSD1306 I2C driver (incl. panel power/contrast), framebuffer/off-screen buffer,
+                    slide animation, monospaced ASCII 8×8 / 12px (1.5×) and CJK 16×16 drawing
+  fonts_data.c/.h   generated monospaced font data (8×8 ASCII cells + 48 CJK glyphs 16×16 with a 1px safe margin)
   led.c/.h          WS2812 (RMT copy encoder)
   usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance
-  ui.c/.h           OLED screens: title strip, OpenCode page, limit page, DeepSeek page, error page, message
-                    pages, setup page
+  ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
+                    trend page (sparkline + prediction), standby clock, error page, message pages, setup page
   web.c/.h          HTTP server (/ , /status, /scan, /save), captive DNS, per-account result cache
   www/portal_zh.html / portal_en.html  provisioning page (WiFi only, served at / in AP mode)
   www/index_zh.html  / index_en.html   monitor settings page (multi-account status + account editor + LED /
@@ -142,7 +168,7 @@ sdkconfig.defaults  default build configuration
 
 ### Regenerating the CJK font
 
-Only the Chinese characters used by the UI are embedded (时本周月配置模式连接网络中等待密钥无效需要订阅请求过快服务错误数据已限流赠金充值后重…).
+Only the Chinese characters used by the UI are embedded (时本周月配置模式连接网络中等待密钥无效需要订阅请求过快服务错误数据已限流赠金充值后重耗尽不会可用…).
 To add new Chinese text, append the new characters to `CJK_CHARS` in `tools/gen_fonts.py` and run:
 
 ```bash
@@ -167,6 +193,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "rotate": 10,
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
+  "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
     { "type": "deepseek", "name": "DeepSeek", "key": "sk-...", "old": null }
@@ -178,7 +205,9 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 is kept (the page never receives plaintext keys). When `old` is `null`, `key` is required, otherwise the entry is
 ignored. Up to 6 accounts; names keep printable ASCII characters only.
 `led.mode` is one of `status` / `off` / `red` / `green` / `rainbow`; `brightness` is 5–100.
-Changing only the LED or language does not reset fetched account data (no extra requests are triggered).
+`screen`: `contrast` 20–255, `clock` / `off` 0–3600 s (0 disables), `tz` UTC offset hours (-12..14).
+Changing only the LED, screen or language does not reset fetched account data (no extra requests are triggered);
+saving from the web page wakes the screen and resets the idle timer.
 
 **`GET /status` response example**
 
@@ -187,6 +216,7 @@ Changing only the LED or language does not reset fetched account data (no extra 
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
   "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
   "led": { "mode": "red", "brightness": 50 },
+  "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",
       "state": { "err": 0, "http": 200, "age": 12,
@@ -217,3 +247,5 @@ Changing only the LED or language does not reset fetched account data (no extra 
   use it only on a trusted LAN.
 - No OTA or multiple-WiFi memory; the OLED embeds a fixed Chinese glyph subset, so use English / digits for
   account names.
+- Trend history lives in RAM only (36 samples per account, cleared on reboot); predictions are linear
+  extrapolations for reference only.

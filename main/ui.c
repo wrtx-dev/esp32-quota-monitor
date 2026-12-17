@@ -5,6 +5,7 @@
 #include "settings.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -36,13 +37,150 @@ static const char *kTitleEn[] = {
     [UI_MSG_DATA_ERR] = "DATA ERR",
 };
 
+// ---------------------------------------------------------------------------
+// Shared drawing helpers
+// ---------------------------------------------------------------------------
+
+static int utf8_char_len(unsigned char c)
+{
+    if ((c & 0xE0) == 0xC0) return 2;
+    if ((c & 0xF0) == 0xE0) return 3;
+    if ((c & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+// Draws a mixed line: ASCII bytes use the 12px font (baseline aligned), CJK
+// code points use 16x16 glyphs. Centred horizontally, box top at y (16px tall).
+// Falls back to the 8px ASCII font when the line would not fit in 128px.
+static void draw_mixed_centered(int y, const char *s)
+{
+    if (!s) return;
+    int w12 = 0, w8 = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p;) {
+        if (*p < 0x80) { w12 += 12; w8 += 8; p++; }
+        else { int l = utf8_char_len(*p); w12 += 16; w8 += 16; p += l; }
+    }
+    bool small = (w12 > OLED_WIDTH - 2);
+    int w = small ? w8 : w12;
+    int x = (OLED_WIDTH - w) / 2;
+    if (x < 0) x = 0;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        if (*p < 0x80) {
+            char t[2] = { (char)*p, 0 };
+            if (small) {
+                display_text_ascii(x, y + 8, t, 1);
+                x += 8;
+            } else {
+                display_text_ascii_12(x, y + 4, t);
+                x += 12;
+            }
+            p++;
+        } else {
+            int l = utf8_char_len(*p);
+            char t[5] = { 0 };
+            for (int i = 0; i < l && p[i]; i++) t[i] = (char)p[i];
+            display_text_cjk(x, y, t);
+            x += 16;
+            p += l;
+        }
+    }
+}
+
+static void draw_line(int x0, int y0, int x1, int y1)
+{
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    while (1) {
+        display_pixel(x0, y0, true);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static int max_percent(const account_result_t *r)
+{
+    int p = r->rolling.percent;
+    if (r->weekly.percent > p) p = r->weekly.percent;
+    if (r->monthly.percent > p) p = r->monthly.percent;
+    return p;
+}
+
+static bool any_maxed(const account_result_t *r)
+{
+    return r->rolling.limited || r->rolling.percent >= 100 ||
+           r->weekly.limited || r->weekly.percent >= 100 ||
+           r->monthly.limited || r->monthly.percent >= 100;
+}
+
+// Latest reset time among exhausted windows.
+static time_t maxed_reset_at(const account_result_t *r)
+{
+    time_t t = 0;
+    if ((r->rolling.limited || r->rolling.percent >= 100) && r->rolling.resets_at > t)
+        t = r->rolling.resets_at;
+    if ((r->weekly.limited || r->weekly.percent >= 100) && r->weekly.resets_at > t)
+        t = r->weekly.resets_at;
+    if ((r->monthly.limited || r->monthly.percent >= 100) && r->monthly.resets_at > t)
+        t = r->monthly.resets_at;
+    return t;
+}
+
+static void short_err(const account_result_t *r, char *out, size_t n)
+{
+    switch (r->err) {
+    case USAGE_ERR_401: snprintf(out, n, "401"); break;
+    case USAGE_ERR_403: snprintf(out, n, "403"); break;
+    case USAGE_ERR_429: snprintf(out, n, "429"); break;
+    case USAGE_ERR_HTTP: snprintf(out, n, "HTTP %d", r->http_status); break;
+    case USAGE_ERR_NET: snprintf(out, n, "NET"); break;
+    case USAGE_ERR_PARSE: snprintf(out, n, "PARSE"); break;
+    default: snprintf(out, n, "--"); break;
+    }
+}
+
+static void format_duration_secs(long d, char *out, size_t n)
+{
+    if (d < 0) d = 0;
+    if (d >= 86400) {
+        snprintf(out, n, "%ldd%ldh", d / 86400, (d % 86400) / 3600);
+    } else if (d >= 3600) {
+        snprintf(out, n, "%ldh%ldm", d / 3600, (d % 3600) / 60);
+    } else {
+        snprintf(out, n, "%ldm%lds", d / 60, d % 60);
+    }
+}
+
+static void format_duration(time_t resets_at, char *out, size_t n)
+{
+    time_t now = time(NULL);
+    if (resets_at == 0 || now < 1700000000) {
+        snprintf(out, n, "--");
+        return;
+    }
+    long d = (long)(resets_at - now);
+    format_duration_secs(d, out, n);
+}
+
+static void format_countdown(const usage_meter_t *m, char *out, size_t n)
+{
+    if (m->limited) {
+        snprintf(out, n, "MAX");
+        return;
+    }
+    format_duration(m->resets_at, out, n);
+}
+
 // Draws the 8px top strip: account title on the left, "2/4" page index on the right.
-static void draw_page_header(const char *title, uint8_t index, uint8_t total)
+static void draw_page_header(const char *title, uint8_t page_no, uint8_t page_total)
 {
     int reserved = 0;
-    if (total > 1) {
+    if (page_total > 1) {
         char idx[8];
-        snprintf(idx, sizeof(idx), "%u/%u", (unsigned)(index + 1), (unsigned)total);
+        snprintf(idx, sizeof(idx), "%u/%u", (unsigned)(page_no + 1), (unsigned)page_total);
         display_text_ascii_right(OLED_WIDTH - 1, 0, idx, 1);
         reserved = display_ascii_width(idx, 1) + 5;
     }
@@ -73,6 +211,10 @@ static void draw_title(uint8_t lang, const char *zh, const char *en, int y, cons
     }
 }
 
+// ---------------------------------------------------------------------------
+// Message / provisioning / clock screens
+// ---------------------------------------------------------------------------
+
 void ui_message_screen(uint8_t lang, ui_msg_t msg, const char *sub)
 {
     display_clear();
@@ -100,32 +242,87 @@ void ui_portal_screen(void)
     display_flush();
 }
 
-static void format_duration(time_t resets_at, char *out, size_t n)
+void ui_clock_screen(int tz_offset, const char *summary)
 {
+    display_clear();
     time_t now = time(NULL);
-    if (resets_at == 0 || now < 1700000000) {
-        snprintf(out, n, "--");
-        return;
-    }
-    long d = (long)(resets_at - now);
-    if (d < 0) d = 0;
-    if (d >= 86400) {
-        snprintf(out, n, "%ldd%ldh", d / 86400, (d % 86400) / 3600);
-    } else if (d >= 3600) {
-        snprintf(out, n, "%ldh%ldm", d / 3600, (d % 3600) / 60);
+    char date[32];
+    char clk[8];
+    static const char *wd[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+
+    if (now < 1700000000) {
+        snprintf(clk, sizeof(clk), "--:--");
+        snprintf(date, sizeof(date), "---- -- --");
     } else {
-        snprintf(out, n, "%ldm%lds", d / 60, d % 60);
+        time_t local = now + (time_t)tz_offset * 3600;
+        struct tm tm;
+        gmtime_r(&local, &tm);
+        snprintf(clk, sizeof(clk), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        snprintf(date, sizeof(date), "%04d-%02d-%02d %s",
+                 tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, wd[tm.tm_wday % 7]);
     }
+
+    display_text_ascii_centered(4, date, 1);          // ink 4..10
+    display_text_ascii_centered(16, clk, 3);          // 24px cells, ink 16..36
+    for (int x = 8; x < OLED_WIDTH - 8; x++) {
+        display_pixel(x, 39, true);
+    }
+    if (summary && summary[0]) {
+        char line[16];
+        snprintf(line, sizeof(line), "%.15s", summary);
+        display_text_ascii_centered(46, line, 1);  // ink 46..52
+    }
+    display_flush();
 }
 
-static void format_countdown(const usage_meter_t *m, char *out, size_t n)
+// ---------------------------------------------------------------------------
+// Overview page
+// ---------------------------------------------------------------------------
+
+void ui_summary_screen(uint8_t lang, const settings_t *cfg, const account_result_t *results,
+                       uint8_t page_no, uint8_t page_total)
 {
-    if (m->limited) {
-        snprintf(out, n, "MAX");
-        return;
+    (void)lang;
+    display_clear();
+    draw_page_header("OVERVIEW", page_no, page_total);
+
+    uint8_t n = cfg->account_count;
+    if (n > MAX_ACCOUNTS) n = MAX_ACCOUNTS;
+    for (uint8_t i = 0; i < n; i++) {
+        int y = 8 + i * 9;
+        const account_t *acc = &cfg->accounts[i];
+        const account_result_t *r = &results[i];
+
+        char val[16];
+        if (r->err != USAGE_OK) {
+            short_err(r, val, sizeof(val));
+        } else if (acc->type == ACC_TYPE_DEEPSEEK) {
+            if (!r->ds_available) snprintf(val, sizeof(val), "N/A");
+            else snprintf(val, sizeof(val), "%.2f", r->ds_total);
+        } else {
+            if (any_maxed(r)) snprintf(val, sizeof(val), "MAX");
+            else snprintf(val, sizeof(val), "%d%%", max_percent(r));
+        }
+
+        char name[ACC_NAME_LEN + 1];
+        snprintf(name, sizeof(name), "%s", acc->name);
+        for (char *p = name; *p; p++) {
+            if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+        }
+        int val_w = display_ascii_width(val, 1);
+        int avail = OLED_WIDTH - val_w - 4;
+        int len = (int)strlen(name);
+        while (len > 0 && len * 8 > avail) name[--len] = '\0';
+
+        display_text_ascii(0, y, name, 1);
+        display_text_ascii_right(OLED_WIDTH - 1, y, val, 1);
     }
-    format_duration(m->resets_at, out, n);
+    display_flush();
 }
+
+// ---------------------------------------------------------------------------
+// OpenCode Go page
+// ---------------------------------------------------------------------------
 
 static int draw_row_label(uint8_t lang, int row, int y)
 {
@@ -170,33 +367,11 @@ static void draw_meter_row(uint8_t lang, int row, int y, const usage_meter_t *m)
     }
 }
 
-// Rows occupy 19px each with the 8px header strip on top: 7 + 3 * 19 = 64.
-#define ROW0_Y 7
-#define ROW1_Y 26
-#define ROW2_Y 45
-
-static bool meter_maxed(const usage_meter_t *m)
-{
-    return m->limited || m->percent >= 100;
-}
-
-// When any quota window is exhausted the 5h/weekly meters are pointless:
-// show the "limit reached" screen with the time until quota is usable again.
-// Returns true when the limit screen was drawn.
 static bool draw_limit_screen(uint8_t lang, const account_result_t *u)
 {
-    bool maxed = meter_maxed(&u->rolling) || meter_maxed(&u->weekly) ||
-                 meter_maxed(&u->monthly);
-    if (!maxed) return false;
+    if (!any_maxed(u)) return false;
 
-    // Quota is usable again once every exhausted window has reset -> latest reset.
-    time_t reset_at = 0;
-    if (meter_maxed(&u->rolling) && u->rolling.resets_at > reset_at)
-        reset_at = u->rolling.resets_at;
-    if (meter_maxed(&u->weekly) && u->weekly.resets_at > reset_at)
-        reset_at = u->weekly.resets_at;
-    if (meter_maxed(&u->monthly) && u->monthly.resets_at > reset_at)
-        reset_at = u->monthly.resets_at;
+    time_t reset_at = maxed_reset_at(u);
 
     // Ink bounds: header occupies rows 0..6, CJK glyph ink stays in box rows
     // 1..14, 16px digits ink 14 rows. Keep >=2px blank rows between elements.
@@ -218,11 +393,16 @@ static bool draw_limit_screen(uint8_t lang, const account_result_t *u)
     return true;
 }
 
-void ui_usage_screen(uint8_t lang, const char *title, uint8_t index, uint8_t total,
+// Rows occupy 19px each with the 8px header strip on top: 7 + 3 * 19 = 64.
+#define ROW0_Y 7
+#define ROW1_Y 26
+#define ROW2_Y 45
+
+void ui_usage_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
                      const account_result_t *u)
 {
     display_clear();
-    draw_page_header(title, index, total);
+    draw_page_header(title, page_no, page_total);
     if (!draw_limit_screen(lang, u)) {
         draw_meter_row(lang, 0, ROW0_Y, &u->rolling);
         draw_meter_row(lang, 1, ROW1_Y, &u->weekly);
@@ -230,6 +410,10 @@ void ui_usage_screen(uint8_t lang, const char *title, uint8_t index, uint8_t tot
     }
     display_flush();
 }
+
+// ---------------------------------------------------------------------------
+// DeepSeek page
+// ---------------------------------------------------------------------------
 
 static void draw_ds_row(uint8_t lang, int y, const char *zh, const char *en, double value)
 {
@@ -243,14 +427,14 @@ static void draw_ds_row(uint8_t lang, int y, const char *zh, const char *en, dou
     display_text_ascii_12_right(OLED_WIDTH - 1, y + 4, buf);
 }
 
-void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t index, uint8_t total,
+void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
                         const account_result_t *u)
 {
     display_clear();
-    draw_page_header(title, index, total);
+    draw_page_header(title, page_no, page_total);
 
     if (!u->ds_available) {
-        display_text_ascii_centered(14, "UNAVAILABLE", 1);
+        display_text_ascii_centered(20, "UNAVAILABLE", 1);
     } else {
         char amt[24];
         snprintf(amt, sizeof(amt), "%.2f", u->ds_total);
@@ -275,7 +459,186 @@ void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t index, uint8_t 
     display_flush();
 }
 
-void ui_error_from_usage(uint8_t lang, const char *title, uint8_t index, uint8_t total,
+// ---------------------------------------------------------------------------
+// Trend page (sparkline + depletion prediction)
+// ---------------------------------------------------------------------------
+
+static hist_sample_t hist_at(const history_t *h, int i)
+{
+    int start = (h->head + HIST_LEN - h->count) % HIST_LEN;
+    return h->s[(start + i) % HIST_LEN];
+}
+
+#define TREND_MIN_SPAN_SEC 60
+
+void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
+                     uint8_t type, const account_result_t *u, const history_t *hist)
+{
+    display_clear();
+    draw_page_header(title, page_no, page_total);
+
+    // Chart frame: x 1..126, y 9..34; plot area x 4..123, y 11..32.
+    display_rect(1, 9, 126, 26, true);
+    const int x0 = 4, x1 = 123, y0 = 11, y1 = 32;
+
+    int n = hist ? (int)hist->count : 0;
+    if (n > HIST_LEN) n = HIST_LEN;
+
+    char val[24] = "--";
+    char pred_zh[32] = "";
+    char pred_en[32] = "";
+    bool pred_mixed = false;  // true: pred_zh drawn with mixed 12/16px font
+
+    if (u->err != USAGE_OK) {
+        short_err(u, val, sizeof(val));
+        if (u->err == USAGE_ERR_NET) {
+            // keep "--" prediction
+        }
+    } else if (type == ACC_TYPE_DEEPSEEK) {
+        if (!u->ds_available) {
+            snprintf(val, sizeof(val), "UNAVAILABLE");
+            snprintf(pred_zh, sizeof(pred_zh), "不可用");
+            snprintf(pred_en, sizeof(pred_en), "UNAVAILABLE");
+            pred_mixed = true;
+        } else {
+            snprintf(val, sizeof(val), "%.2f %s", u->ds_total,
+                     u->ds_currency[0] ? u->ds_currency : "CNY");
+            if (n >= 2) {
+                hist_sample_t a = hist_at(hist, 0);
+                hist_sample_t b = hist_at(hist, n - 1);
+                long span = (long)b.ts - (long)a.ts;
+                if (a.ts >= 1700000000 && span >= TREND_MIN_SPAN_SEC) {
+                    int64_t drop = (int64_t)a.value - (int64_t)b.value;
+                    if (drop > 0 && b.value >= 0) {
+                        long secs = (long)((int64_t)b.value * span / drop);
+                        char dur[16];
+                        format_duration_secs(secs, dur, sizeof(dur));
+                        snprintf(pred_zh, sizeof(pred_zh), "%s后耗尽", dur);
+                        snprintf(pred_en, sizeof(pred_en), "EMPTY IN %s", dur);
+                        pred_mixed = true;
+                    } else {
+                        snprintf(pred_zh, sizeof(pred_zh), "不会耗尽");
+                        snprintf(pred_en, sizeof(pred_en), "STABLE");
+                        pred_mixed = true;
+                    }
+                }
+            }
+        }
+    } else {
+        // OpenCode Go
+        if (any_maxed(u)) {
+            char dur[16];
+            format_duration(maxed_reset_at(u), dur, sizeof(dur));
+            snprintf(val, sizeof(val), "MAX");
+            snprintf(pred_zh, sizeof(pred_zh), "%s后重置", dur);
+            snprintf(pred_en, sizeof(pred_en), "RESETS IN %s", dur);
+            pred_mixed = true;
+        } else {
+            snprintf(val, sizeof(val), "%d%%", max_percent(u));
+            if (n >= 2) {
+                hist_sample_t a = hist_at(hist, 0);
+                hist_sample_t b = hist_at(hist, n - 1);
+                long span = (long)b.ts - (long)a.ts;
+                int64_t delta = (int64_t)b.value - (int64_t)a.value;
+                if (a.ts >= 1700000000 && span >= TREND_MIN_SPAN_SEC && b.value >= 0) {
+                    if (delta > 0) {
+                        int64_t remaining = (int64_t)10000 - b.value;
+                        if (remaining < 0) remaining = 0;
+                        long secs = (long)(remaining * span / delta);
+                        // Reset time of the window that currently has the highest usage.
+                        time_t reset_at = u->rolling.resets_at;
+                        int best = u->rolling.percent;
+                        if (u->weekly.percent >= best) { best = u->weekly.percent; reset_at = u->weekly.resets_at; }
+                        if (u->monthly.percent >= best) { reset_at = u->monthly.resets_at; }
+                        time_t now = time(NULL);
+                        if (reset_at > now) {
+                            long until_reset = (long)(reset_at - now);
+                            if (secs < until_reset) {
+                                char dur[16];
+                                format_duration_secs(secs, dur, sizeof(dur));
+                                snprintf(pred_zh, sizeof(pred_zh), "%s后耗尽", dur);
+                                snprintf(pred_en, sizeof(pred_en), "FULL IN %s", dur);
+                            } else {
+                                snprintf(pred_zh, sizeof(pred_zh), "不会耗尽");
+                                snprintf(pred_en, sizeof(pred_en), "OK BEFORE RESET");
+                            }
+                            pred_mixed = true;
+                        }
+                    } else {
+                        snprintf(pred_zh, sizeof(pred_zh), "不会耗尽");
+                        snprintf(pred_en, sizeof(pred_en), "OK BEFORE RESET");
+                        pred_mixed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Draw sparkline when we have data and the fetch is healthy.
+    if (u->err == USAGE_OK && n > 0) {
+        int32_t lo = 0, hi = 10000;
+        if (type == ACC_TYPE_DEEPSEEK) {
+            int32_t vmin = hist_at(hist, 0).value;
+            int32_t vmax = vmin;
+            for (int i = 1; i < n; i++) {
+                int32_t v = hist_at(hist, i).value;
+                if (v < vmin) vmin = v;
+                if (v > vmax) vmax = v;
+            }
+            int32_t span = vmax - vmin;
+            int32_t pad = span > 0 ? span / 10 : (vmax / 20 > 0 ? vmax / 20 : 100);
+            lo = vmin - pad;
+            if (lo < 0) lo = 0;
+            hi = vmax + pad;
+            if (hi <= lo) hi = lo + 1;
+        }
+
+        int px = 0, py = 0;
+        for (int i = 0; i < n; i++) {
+            int32_t v = hist_at(hist, i).value;
+            if (v < lo) v = lo;
+            if (v > hi) v = hi;
+            int x = x0 + i * (x1 - x0) / (HIST_LEN - 1);
+            int y = y1 - (int)(((int64_t)(v - lo) * (y1 - y0)) / (hi - lo));
+            if (y < y0) y = y0;
+            if (y > y1) y = y1;
+            if (i > 0) draw_line(px, py, x, y);
+            px = x;
+            py = y;
+        }
+        // Highlight the latest sample.
+        display_fill_rect(px - 1, py - 1, 2, 2, true);
+    }
+
+    // Current value line (12px, falls back to 8px when too wide).
+    int val_w = display_ascii_width(val, 2);
+    if (val_w <= OLED_WIDTH - 4) {
+        display_text_ascii_12_centered(36, val);
+    } else {
+        display_text_ascii_centered(38, val, 1);
+    }
+
+    // Prediction line (box y=48, ink 49..62).
+    if (lang == LANG_ZH) {
+        if (pred_mixed && pred_zh[0]) draw_mixed_centered(48, pred_zh);
+        else display_text_ascii_centered(52, "--", 1);
+    } else {
+        if (pred_en[0]) {
+            char line[17];
+            snprintf(line, sizeof(line), "%.15s", pred_en);
+            display_text_ascii_centered(52, line, 1);
+        } else {
+            display_text_ascii_centered(52, "--", 1);
+        }
+    }
+    display_flush();
+}
+
+// ---------------------------------------------------------------------------
+// Account error page
+// ---------------------------------------------------------------------------
+
+void ui_error_from_usage(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
                          const account_result_t *u)
 {
     char sub[24] = "";
@@ -309,7 +672,7 @@ void ui_error_from_usage(uint8_t lang, const char *title, uint8_t index, uint8_t
     }
 
     display_clear();
-    draw_page_header(title, index, total);
+    draw_page_header(title, page_no, page_total);
     draw_title(lang, kTitleZh[msg], kTitleEn[msg], 22, sub);
     display_flush();
 }

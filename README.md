@@ -37,13 +37,27 @@
   若尚未完成 NTP 对时则显示 `--`。
 - **DeepSeek 页面**：标题条 + 16px 大号总余额（右侧 8px 币种 CNY/USD），下面两行 `赠金 / 充值`
   （英文 `GRANT / TOPUP`）；余额不可用时显示 `UNAVAILABLE`。
+- **汇总页（OVERVIEW）**：账号数 ≥ 2 时作为第一页，一行一个账号（名称 + 最紧张百分比 / DeepSeek 余额，
+  出错显示 `401`/`403`/`429`/`NET`/`ERR`，余额不可用显示 `N/A`），一屏最多 6 个账号。
+- **趋势页（每个账号一页）**：顶部标题条 + 26px 高 sparkline 折线图（最近 36 次抓取；OpenCode 固定 0–100% 刻度，
+  DeepSeek 自动缩放）+ 12px 当前值 + 8px/16px 混合字体的**耗尽预测**：
+  - OpenCode：按最近样本的增长率外推，若会在额度重置前达到 100% 则显示 `2h15m后耗尽`（英文 `FULL IN 2h15m`），
+    否则 `不会耗尽`（`OK BEFORE RESET`）；已用尽时显示 `3d4h后重置`（`RESETS IN 3d4h`）；样本不足显示 `--`；
+  - DeepSeek：按余额下降速率外推，显示 `50m0s后耗尽`（`EMPTY IN 50m0s`）、未下降显示 `不会耗尽`（`STABLE`）、
+    不可用显示 `不可用`（`UNAVAILABLE`）；样本不足显示 `--`。预测要求至少 2 个样本、时间跨度 ≥ 60 秒且已对时。
 - **多账号与轮换**：
-  - 每个账号一页，按「OLED 轮换间隔」（默认 10 秒，5–120）自动切换；
+  - 页面表：`汇总页（仅 ≥2 个账号）` + 每个账号 `用量页` + `趋势页`；按「OLED 轮换间隔」（默认 10 秒，5–120）自动切换；
   - 切页时带**横向滑动动画**（约 6 帧 / 250ms：旧页向左滑出，新页从左缘开始自右滑入，
     利用双帧缓冲 + 离屏缓冲合成，逐帧刷新 I2C）；
-  - 短按 BOOT：多账号时立即翻到下一页（带滑动动画）并**暂停自动轮播**；最后一次按键 30 秒后自动恢复轮播；
-    仅 1 个账号时立即刷新数据；
+  - 短按 BOOT：立即切到下一页（带滑动动画）并**暂停自动轮播**；最后一次按键 30 秒后自动恢复轮播；
   - 长按 BOOT 3 秒：进入 WiFi 配网模式。
+- **待机时钟 + 息屏**（按无按键空闲时间，网页可配）：
+  - 空闲超过「待机时钟」时间（默认 30 秒，0 = 关闭）后切到待机时钟页：日期 + 星期（英文缩写）、
+    24px 大字 `HH:MM`、分隔线与一行最紧张账号摘要（如 `GO MAIN 78%` / `DEEPSEEK 110.00` / `NO WIFI` / `NO DATA`）；
+  - 再超过「息屏时间」（默认 0 = 不熄屏，最大 3600 秒）后发送 SSD1306 `0xAE` 关闭面板，停止刷新（数据仍在后台抓取）；
+  - 任意 BOOT 按键或网页保存配置都会唤醒并重置空闲计时（唤醒按键不会翻页）；
+  - 时区可配（UTC 偏移 -12..14，默认 +8），时钟按该偏移换算本地时间；
+  - 屏幕对比度可在网页用滑块调整（20–255，默认 207，立即生效）。
 - **板载 LED（WS2812）网页可控**，四种模式（NVS 持久化，保存后立即生效）：
   - `状态指示（默认）`：呼吸灯，蓝色=请求中、紫色=配网、绿色=全部正常、黄色=任一 OpenCode 窗口 ≥75%
     或 DeepSeek 余额 ≤10、红色=≥90%/限流/余额不可用/请求出错/断网
@@ -65,8 +79,9 @@
     - 数据刷新间隔（15–3600 秒，默认 60 秒）
     - 界面语言（中文 / English），切换后页面立即以新语言重载
     - 板载 LED：模式（状态指示 / 关闭 / 红色常亮 / 绿色常亮 / 多色闪烁）、亮度
+    - 屏幕：对比度（20–255）、待机时钟超时（0–3600 秒）、息屏超时（0–3600 秒）、待机时钟时区（UTC -12..14）
     - 保存后**无需重启**：写入 NVS 后主循环立刻按新配置重新抓取全部账号并刷新 OLED
-- **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言（明文存储，请勿用于共享设备）。
+- **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言、LED、屏幕参数（明文存储，请勿用于共享设备）。
   旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。
 
 ## 编译与烧录
@@ -97,22 +112,25 @@ idf.py -p /dev/cu.usbmodem* flash monitor
    - `OpenCode Go 订阅`：填入 OpenCode Console 的个人 API Key（`oc_sk_...`，需被 Go 订阅覆盖）
    - `DeepSeek 余额`：填入 DeepSeek 开放平台的 API Key（`sk-...`）
    可继续添加多个账号，调整轮换间隔、刷新间隔和语言，点击「保存并立即生效」。
-5. 设备立即抓取全部账号并进入轮换显示（每页顶部显示账号名与页码，切页带滑动动画）；
-   短按 BOOT 手动翻页（手动翻页后暂停自动轮播，30 秒无按键后自动恢复），长按 BOOT 3 秒重新配网。
+5. 设备立即抓取全部账号并进入轮换显示（第 1 页为汇总页，之后每个账号依次为用量页与趋势页；
+   每页顶部显示账号名与页码，切页带滑动动画）；短按 BOOT 手动翻页（手动翻页后暂停自动轮播，30 秒无按键后
+   自动恢复），长按 BOOT 3 秒重新配网。无按键 30 秒进入待机时钟，按 BOOT 唤醒。
 
 ## 目录结构
 
 ```
 main/
   main.c            入口、WiFi 连接、配网流程、按键、LED 模式（状态/关闭/红/绿/多色闪烁）、
-                    多账号轮换（含滑动动画）与逐账号抓取循环
+                    页面表与轮换（含滑动动画）、历史样本记录与预测、待机时钟/息屏、逐账号抓取循环
   config.h          管脚、AP、两个数据端点、默认值与上下限
-  settings.c/.h     NVS 配置（ssid/pass/refresh/rotate/lang/led + 最多 6 个账号）
-  display.c/.h      SSD1306 I2C 驱动、帧缓冲/离屏缓冲、滑动动画合成、等宽 ASCII 8×8 / 12px（1.5×）与 CJK 16×16 绘制
-  fonts_data.c/.h   由 tools/gen_fonts.py 生成的等宽字体数据（英文 8×8 固定单元 + 42 个中文字 16×16，汉字墨迹四周留 1px 安全边距）
+  settings.c/.h     NVS 配置（ssid/pass/refresh/rotate/lang/led/screen + 最多 6 个账号）
+  display.c/.h      SSD1306 I2C 驱动（含开关屏/对比度）、帧缓冲/离屏缓冲、滑动动画合成、
+                    等宽 ASCII 8×8 / 12px（1.5×）与 CJK 16×16 绘制
+  fonts_data.c/.h   由 tools/gen_fonts.py 生成的等宽字体数据（英文 8×8 固定单元 + 48 个中文字 16×16，汉字墨迹四周留 1px 安全边距）
   led.c/.h          WS2812（RMT copy encoder）
   usage.c/.h        通用 HTTPS GET + cJSON：OpenCode Go 用量解析、DeepSeek 余额解析
-  ui.c/.h           OLED 界面：顶部标题条、OpenCode 页、DeepSeek 页、账号错误页、消息页、配网页
+  ui.c/.h           OLED 界面：标题条、汇总页、OpenCode 页、DeepSeek 页、趋势页（sparkline+预测）、
+                    待机时钟、账号错误页、消息页、配网页
   web.c/.h          HTTP 服务器（/、/status、/scan、/save）、Captive DNS、账号结果缓存
   www/portal_zh.html / portal_en.html  配网页（仅 WiFi，AP 模式 / 下返回）
   www/index_zh.html  / index_en.html   监视器设置页（多账号状态 + 账号编辑 + LED/轮换/刷新/语言设置）
@@ -125,7 +143,7 @@ sdkconfig.defaults  默认构建配置
 
 ### 重新生成中文字体
 
-OLED 只内嵌界面用到汉字（时本周月配置模式连接网络中等待密钥无效需要订阅请求过快服务错误数据已限流赠金充值后重…）。
+OLED 只内嵌界面用到汉字（时本周月配置模式连接网络中等待密钥无效需要订阅请求过快服务错误数据已限流赠金充值后重耗尽不会可用…）。
 新增中文文案时，把新字加入 `tools/gen_fonts.py` 的 `CJK_CHARS` 后运行：
 
 ```bash
@@ -150,6 +168,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "rotate": 10,
   "lang": "zh",
   "led": { "mode": "green", "brightness": 50 },
+  "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key": "", "old": 0 },
     { "type": "deepseek", "name": "DeepSeek", "key": "sk-...", "old": null }
@@ -160,7 +179,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 `old` 为原配置中的账号下标：当 `key` 为空且 `old` 有效时沿用原有 Key（页面编辑时不会回传明文 Key）；
 `old` 为 `null` 时必须提供 `key`，否则该条被忽略。最多 6 个账号，名称仅保留可打印 ASCII。
 `led.mode` 取值 `status` / `off` / `red` / `green` / `rainbow`，`brightness` 为 5–100。
-只修改 LED 或语言时不会重置已抓取的账号数据（不会触发额外请求）。
+`screen`：`contrast` 20–255，`clock` / `off` 为 0–3600 秒（0 表示关闭/不熄屏），`tz` 为 UTC 偏移小时（-12..14）。
+只修改 LED、屏幕参数或语言时不会重置已抓取的账号数据（不会触发额外请求）；网页保存会唤醒屏幕并重置空闲计时。
 
 **`GET /status` 响应示例**
 
@@ -169,6 +189,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
   "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.0.0",
   "led": { "mode": "red", "brightness": 50 },
+  "screen": { "contrast": 207, "clock": 30, "off": 0, "tz": 8 },
   "accounts": [
     { "type": "opencode", "name": "Go Main", "key_hint": "oc_sk_1...cd34",
       "state": { "err": 0, "http": 200, "age": 12,
@@ -193,3 +214,4 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 - 账号逐个抓取（每次刷新周期内每个账号一次 HTTPS 请求），单个账号失败 15 秒后重试，不影响其他账号。
 - 配置（含 API Key）明文保存在设备 NVS；Web 配置为 HTTP 明文，请仅在可信局域网使用。
 - 未实现 OTA 与多 WiFi 记忆；OLED 仅内嵌固定中文子集，账号名称请使用英文 / 数字。
+- 趋势历史仅保存在 RAM（每账号 36 个样本，重启后清空）；预测为线性外推，仅供参考。

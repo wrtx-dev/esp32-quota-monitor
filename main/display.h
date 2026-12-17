@@ -9,6 +9,10 @@ esp_err_t display_init(void);
 void display_clear(void);
 void display_flush(void);
 
+// Panel control: display off/on (SSD1306 0xAE/0xAF) and contrast (0x81).
+void display_set_power(bool on);
+void display_set_contrast(uint8_t contrast);
+
 // Page transition animation: draw the next screen into the off-screen buffer
 // with display_alt_begin(), then call display_alt_slide_in() to slide it in
 // from the right over the currently visible frame.

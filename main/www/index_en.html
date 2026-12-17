@@ -121,6 +121,18 @@
       <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
     </div>
 
+    <label for="scrContrast">Screen contrast <span id="scrContrastVal">207</span></label>
+    <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
+
+    <label for="clkTimeout">Standby clock (seconds, 0 = off)</label>
+    <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
+
+    <label for="scrTimeout">Screen off after (seconds, 0 = never)</label>
+    <input type="number" id="scrTimeout" min="0" max="3600" step="5" value="0">
+
+    <label for="tzOffset">Standby clock timezone (UTC offset hours)</label>
+    <input type="number" id="tzOffset" min="-12" max="14" step="1" value="8">
+
     <button type="submit" id="saveBtn">Save &amp; apply now</button>
     <div class="msg" id="msg"></div>
 
@@ -128,8 +140,9 @@
       Supports OpenCode Go subscriptions (usage meters) and the official DeepSeek API (account balance),
       up to 6 accounts. With multiple accounts the OLED switches page every rotation interval; short-press
       BOOT to switch manually (auto rotation pauses and resumes 30 seconds after the last press).<br>
-      Changes apply immediately without a restart. Need to change WiFi? Hold BOOT for 3 seconds to enter
-      WiFi setup (hotspot OpenCode-Mon / password 12345678).
+      Changes apply immediately without a restart. After a period without button presses the OLED switches to a
+      standby clock (time + most critical account), then turns off after the screen-off timeout; press BOOT to
+      wake. Need to change WiFi? Hold BOOT for 3 seconds to enter WiFi setup (hotspot OpenCode-Mon / password 12345678).
     </div>
   </form>
 
@@ -227,6 +240,12 @@ function applyStatus(s) {
     $('ledMode').value = led.mode || 'status';
     $('ledBright').value = led.brightness || 50;
     updateLedUi();
+    const sc = s.screen || {};
+    $('scrContrast').value = sc.contrast || 207;
+    $('scrContrastVal').textContent = $('scrContrast').value;
+    $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
+    $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
+    $('tzOffset').value = sc.tz === undefined ? 8 : sc.tz;
     accts = accounts.map((a, i) => ({ type: a.type, name: a.name, key_hint: a.key_hint, old: i }));
     if (accts.length === 0) accts.push({ type: 'opencode', name: '', key_hint: '', old: null });
     renderEditor();
@@ -285,6 +304,9 @@ async function refreshStatus() {
 $('langSel').addEventListener('change', (e) => { location.href = '/?lang=' + e.target.value; });
 $('ledMode').addEventListener('change', updateLedUi);
 $('ledBright').addEventListener('input', updateLedUi);
+$('scrContrast').addEventListener('input', () => {
+  $('scrContrastVal').textContent = $('scrContrast').value;
+});
 
 $('cfg').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -309,6 +331,12 @@ $('cfg').addEventListener('submit', async (e) => {
     led: {
       mode: $('ledMode').value,
       brightness: Number($('ledBright').value) || 50,
+    },
+    screen: {
+      contrast: Number($('scrContrast').value) || 207,
+      clock: Math.max(0, Number($('clkTimeout').value) || 0),
+      off: Math.max(0, Number($('scrTimeout').value) || 0),
+      tz: Number($('tzOffset').value) || 0,
     },
     accounts: accounts,
   };

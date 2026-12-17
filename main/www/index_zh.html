@@ -121,6 +121,18 @@
       <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
     </div>
 
+    <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
+    <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
+
+    <label for="clkTimeout">待机时钟（秒，0 = 关闭）</label>
+    <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
+
+    <label for="scrTimeout">息屏时间（秒，0 = 不熄屏）</label>
+    <input type="number" id="scrTimeout" min="0" max="3600" step="5" value="0">
+
+    <label for="tzOffset">待机时钟时区（UTC 偏移小时）</label>
+    <input type="number" id="tzOffset" min="-12" max="14" step="1" value="8">
+
     <button type="submit" id="saveBtn">保存并立即生效</button>
     <div class="msg" id="msg"></div>
 
@@ -128,7 +140,8 @@
       支持 OpenCode Go 订阅（用量百分比）和 DeepSeek 官方 API（账户余额），最多 6 个账号；
       多个账号时 OLED 每「轮换间隔」自动切换一页，也可短按 BOOT 手动翻页——手动翻页后会暂停自动轮播，
       30 秒内不再按 BOOT 自动恢复轮播。<br>
-      保存后无需重启，设备会立刻按新配置刷新。需要更换 WiFi？长按 BOOT 3 秒进入配网模式
+      保存后无需重启，设备会立刻按新配置刷新。长时间无按键时会先切到待机时钟（时间 + 最紧张账号），
+      再超过「息屏时间」自动熄屏，按一下 BOOT 键唤醒。需要更换 WiFi？长按 BOOT 3 秒进入配网模式
       （热点 OpenCode-Mon / 密码 12345678）。
     </div>
   </form>
@@ -227,6 +240,12 @@ function applyStatus(s) {
     $('ledMode').value = led.mode || 'status';
     $('ledBright').value = led.brightness || 50;
     updateLedUi();
+    const sc = s.screen || {};
+    $('scrContrast').value = sc.contrast || 207;
+    $('scrContrastVal').textContent = $('scrContrast').value;
+    $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
+    $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
+    $('tzOffset').value = sc.tz === undefined ? 8 : sc.tz;
     accts = accounts.map((a, i) => ({ type: a.type, name: a.name, key_hint: a.key_hint, old: i }));
     if (accts.length === 0) accts.push({ type: 'opencode', name: '', key_hint: '', old: null });
     renderEditor();
@@ -286,6 +305,9 @@ async function refreshStatus() {
 $('langSel').addEventListener('change', (e) => { location.href = '/?lang=' + e.target.value; });
 $('ledMode').addEventListener('change', updateLedUi);
 $('ledBright').addEventListener('input', updateLedUi);
+$('scrContrast').addEventListener('input', () => {
+  $('scrContrastVal').textContent = $('scrContrast').value;
+});
 
 $('cfg').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -310,6 +332,12 @@ $('cfg').addEventListener('submit', async (e) => {
     led: {
       mode: $('ledMode').value,
       brightness: Number($('ledBright').value) || 50,
+    },
+    screen: {
+      contrast: Number($('scrContrast').value) || 207,
+      clock: Math.max(0, Number($('clkTimeout').value) || 0),
+      off: Math.max(0, Number($('scrTimeout').value) || 0),
+      tz: Number($('tzOffset').value) || 0,
     },
     accounts: accounts,
   };

@@ -35,6 +35,10 @@ typedef struct {
     uint8_t lang;           // LANG_ZH / LANG_EN
     uint8_t led_mode;       // LED_MODE_*
     uint8_t led_brightness; // 5..100 (%)
+    uint8_t screen_contrast;      // 20..255 (SSD1306 contrast)
+    uint16_t clock_timeout_sec;   // idle seconds before standby clock, 0 = off
+    uint16_t screen_timeout_sec;  // idle seconds before screen off, 0 = never
+    int8_t tz_offset;             // local time UTC offset in hours, -12..14
     uint8_t account_count;
     account_t accounts[MAX_ACCOUNTS];
 } settings_t;

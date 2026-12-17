@@ -278,6 +278,12 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(led, "mode", led_mode);
     cJSON_AddNumberToObject(led, "brightness", cfg.led_brightness);
 
+    cJSON *scr = cJSON_AddObjectToObject(root, "screen");
+    cJSON_AddNumberToObject(scr, "contrast", cfg.screen_contrast);
+    cJSON_AddNumberToObject(scr, "clock", cfg.clock_timeout_sec);
+    cJSON_AddNumberToObject(scr, "off", cfg.screen_timeout_sec);
+    cJSON_AddNumberToObject(scr, "tz", cfg.tz_offset);
+
     cJSON *arr = cJSON_AddArrayToObject(root, "accounts");
     for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
         cJSON *o = cJSON_CreateObject();
@@ -537,6 +543,35 @@ static esp_err_t save_handler(httpd_req_t *req)
                     if (br < 5) br = 5;
                     if (br > 100) br = 100;
                     cfg.led_brightness = (uint8_t)br;
+                }
+            }
+
+            const cJSON *jscr = cJSON_GetObjectItemCaseSensitive(root, "screen");
+            if (cJSON_IsObject(jscr)) {
+                const cJSON *js;
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "contrast")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < 20) v = 20;
+                    if (v > 255) v = 255;
+                    cfg.screen_contrast = (uint8_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "clock")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < 0) v = 0;
+                    if (v > 3600) v = 3600;
+                    cfg.clock_timeout_sec = (uint16_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "off")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < 0) v = 0;
+                    if (v > 3600) v = 3600;
+                    cfg.screen_timeout_sec = (uint16_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "tz")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < -12) v = -12;
+                    if (v > 14) v = 14;
+                    cfg.tz_offset = (int8_t)v;
                 }
             }
 
