@@ -82,8 +82,8 @@
   `需要密钥`（未配置账号时显示本机 IP）、`等待网络`、`密钥无效 401`、`需要订阅 403`、`请求过快 429`、
   `服务错误`、`网络错误`、`数据错误`。
 - **配网与监视器设置分开**：
-  - **配网模式（仅 WiFi）**：首次上电（无配置）或长按 BOOT 3 秒开启热点 `OpenCode-Mon`
-    （密码 `12345678`），自带 Captive Portal DNS，连上热点打开 `192.168.4.1` 只配置 WiFi，保存后重启连网。
+  - **配网模式（仅 WiFi）**：首次上电（无配置）或长按 BOOT 3 秒开启热点 `OpenCode-Mon-XXX`
+    （固定前缀 `OpenCode-Mon-` + 3 位随机十六进制后缀，每次进入配网重新生成并在 OLED 显示；密码 `12345678`），自带 Captive Portal DNS，连上热点打开 `192.168.4.1` 只配置 WiFi，保存后重启连网。
     配网模式 10 分钟无操作自动重启。
   - **局域网设置页**：联网后在浏览器打开设备 IP（开机时 OLED 会先显示 2.5 秒本机 IP），
     页面包含各账号实时状态卡片与监视器设置：
@@ -123,12 +123,12 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 
 生成物：`build/esp32-quota-monitor.bin`（约 1.07 MB，应用分区 1500 KB，剩余约 30%）；`idf.py merge-bin` 生成 `build/merged-binary.bin`（约 1.13 MB，用于网页在线烧录）。
 
-`sdkconfig.defaults` 关键配置：4MB Flash、USB-Serial-JTAG 控制台、主任务栈 12 KB（TLS 握手）、
-完整证书包（HTTPS）、SNTP 3 个服务器、尺寸优化。
+`sdkconfig.defaults` 关键配置：4MB Flash、USB-Serial-JTAG 控制台、主任务栈 12 KB、
+完整证书包（HTTPS）、SNTP 3 个服务器、尺寸优化；网络抓取由独立 fetch 任务（12 KB 栈，TLS 握手在其中进行）执行，不阻塞 OLED/按键/LED。
 
 ## 使用流程
 
-1. 烧录后重启，若没有 WiFi 配置，屏幕显示 `配置模式`，热点 `OpenCode-Mon` 密码 `12345678`。
+1. 烧录后重启，若没有 WiFi 配置，屏幕显示 `配置模式`，热点 `OpenCode-Mon-XXX`（随机后缀见 OLED）密码 `12345678`。
 2. 手机 / 电脑连接该热点，浏览器访问 `http://192.168.4.1`，选择 WiFi 并填写密码，点击「保存并连接」。
 3. 设备重启连网，OLED 先显示 `已连接` 和本机局域网 IP（2.5 秒）。没有账号时屏幕显示 `需要密钥` + IP。
 4. 浏览器打开 `http://<设备IP>`，在「监视器设置 → 数据源账号」里添加：
@@ -169,7 +169,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 ```
 main/
   main.c            入口、WiFi 连接、配网流程、按键、LED 模式（状态/关闭/红/绿/多色闪烁）、
-                    页面表与轮换（含滑动动画）、历史样本记录与预测、待机时钟/息屏、逐账号抓取循环
+                    页面表与轮换（含滑动动画）、历史样本记录与预测、待机时钟/息屏、独立 fetch 任务（逐账号抓取，不阻塞 UI）
   config.h          管脚、AP、两个数据端点、默认值与上下限
   settings.c/.h     NVS 配置（ssid/pass/refresh/rotate/lang/led/screen + 最多 6 个账号）
   display.c/.h      SSD1306 I2C 驱动（含开关屏/对比度）、帧缓冲/离屏缓冲、滑动动画合成、
@@ -245,7 +245,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.0",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.1",
   "led": { "mode": "red", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
@@ -273,7 +273,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   需成员个人 Key）；普通 Zen / Console 余额不在此端点内。
 - DeepSeek 余额接口返回 `balance_infos` 数组；若同时存在 CNY 与 USD，页面/OLED 优先显示 CNY 项。
 - 没有 SNTP 对时（刚开机还没同步 NTP）时，重置倒计时显示 `--`，百分比仍正常显示。
-- 账号逐个抓取（每次刷新周期内每个账号一次 HTTPS 请求），单个账号失败 15 秒后重试，不影响其他账号。
+- 账号由独立 fetch 任务逐个抓取（每次刷新周期内每个账号一次 HTTPS 请求，TLS 不阻塞主任务），单个账号失败 15 秒后重试，不影响其他账号与屏幕刷新。
 - 配置（含 API Key）明文保存在设备 NVS；Web 配置为 HTTP 明文，请仅在可信局域网使用。
 - 未实现 OTA 与多 WiFi 记忆；OLED 仅内嵌固定中文子集，账号名称请使用英文 / 数字。
 - 趋势历史仅保存在 RAM（每账号 36 个样本，重启后清空）；预测为线性外推，仅供参考。

@@ -35,7 +35,7 @@ typedef struct {
 void ui_message_screen(uint8_t lang, ui_msg_t msg, const char *sub);
 
 // Provisioning (SoftAP) screen: SSID, password and portal IP.
-void ui_portal_screen(void);
+void ui_portal_screen(const char *ap_ssid);
 
 // Standby clock: date, big 24px time and a one-line summary.
 void ui_clock_screen(int tz_offset, const char *summary);

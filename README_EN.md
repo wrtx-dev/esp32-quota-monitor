@@ -96,8 +96,9 @@ Pinout (same wiring as the Arduino robot-eyes board):
   `BAD KEY 401`, `NO SUB 403`, `TOO FAST 429`, `HTTP ERR`, `NET FAIL`, `DATA ERR`.
 - **Provisioning separated from monitor settings**:
   - **Setup mode (WiFi only)**: on first boot (no config) or after holding BOOT for 3 s, the device opens the
-    hotspot `OpenCode-Mon` (password `12345678`) with a captive-portal DNS. Opening `192.168.4.1` only configures
-    WiFi; the device restarts and joins the network after saving. Setup mode restarts automatically after 10 idle minutes.
+    hotspot `OpenCode-Mon-XXX` (fixed prefix `OpenCode-Mon-` + 3 random hex characters, regenerated each time the
+    portal starts and shown on the OLED; password `12345678`) with a captive-portal DNS. Opening `192.168.4.1` only
+    configures WiFi; the device restarts and joins the network after saving. Setup mode restarts automatically after 10 idle minutes.
   - **LAN settings page**: once online, open the device IP in a browser (the OLED shows it for 2.5 s after boot).
     The page contains live status cards for every account plus monitor settings:
     - account list: up to 6 entries, each with type **OpenCode Go subscription / DeepSeek balance**, a custom
@@ -143,13 +144,14 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 
 Output: `build/esp32-quota-monitor.bin` (~1.07 MB; app partition is 1500 KB, ~30% free); `idf.py merge-bin` produces `build/merged-binary.bin` (~1.13 MB) for web flashing.
 
-Key `sdkconfig.defaults` options: 4MB flash, USB-Serial-JTAG console, 12 KB main task stack (TLS handshake),
-full certificate bundle (HTTPS), 3 SNTP servers, size optimization.
+Key `sdkconfig.defaults` options: 4MB flash, USB-Serial-JTAG console, 12 KB main task stack,
+full certificate bundle (HTTPS), 3 SNTP servers, size optimization; network fetching runs in a dedicated
+12 KB fetch task (TLS handshake happens there) so the OLED, BOOT button and LED stay responsive.
 
 ## Usage
 
-1. After flashing, if no WiFi is configured the OLED shows setup mode and the hotspot `OpenCode-Mon`
-   (password `12345678`) is opened.
+1. After flashing, if no WiFi is configured the OLED shows setup mode and opens the hotspot `OpenCode-Mon-XXX`
+   (random suffix shown on the OLED, password `12345678`).
 2. Connect a phone / computer to that hotspot and open `http://192.168.4.1`, pick a WiFi network, enter the
    password and click "Save & connect".
 3. The device restarts and joins the network; the OLED first shows `ONLINE` and its LAN IP for 2.5 s. With no
@@ -196,14 +198,14 @@ Notes: LAN page changes apply immediately (OLED address/pin changes reboot the d
 main/
   main.c            entry point, WiFi connect, provisioning, button, LED modes (status/off/red/green/rainbow),
                     page table and rotation (with slide animation), history samples and prediction,
-                    standby clock / screen off, per-account fetch loop
+                    standby clock / screen off, dedicated fetch task (per-account fetch, UI never blocked)
   config.h          pins, AP, endpoints, defaults and limits
   settings.c/.h     NVS settings (ssid/pass/refresh/rotate/lang/led/screen + up to 6 accounts)
   display.c/.h      SSD1306 I2C driver (incl. panel power/contrast), framebuffer/off-screen buffer,
                     slide animation, monospaced ASCII 8×8 / 12px (1.5×) and CJK 16×16 drawing
   fonts_data.c/.h   generated monospaced font data (8×8 ASCII cells + 48 CJK glyphs 16×16 with a 1px safe margin)
   led.c/.h          WS2812 (RMT copy encoder)
-  usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance
+  usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance (called by the fetch task)
   ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
                     trend page (sparkline + prediction), standby clock, error page, message pages, setup page
   face.c/.h         procedural standby mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
@@ -279,7 +281,7 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.0",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.1",
   "led": { "mode": "red", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
@@ -310,7 +312,7 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
   prefers the CNY entry.
 - Without SNTP time sync (e.g. right after boot before NTP completes), reset countdowns show `--`; percentages
   still work.
-- Accounts are fetched one by one (one HTTPS request per account per refresh cycle); a failing account is retried
+- Accounts are fetched one by one in a dedicated fetch task (one HTTPS request per account per refresh cycle; TLS never blocks the UI loop); a failing account is retried
   after 15 seconds without blocking the others.
 - Configuration (including API keys) is stored in plain text in device NVS; the web configuration is plain HTTP —
   use it only on a trusted LAN.

@@ -35,8 +35,8 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `main/main.c` | 入口、WiFi 连接/配网流程、按键、LED 模式输出、页面表与轮换（滑动动画）、历史样本与预测、待机时钟/息屏、逐账号抓取循环 |
-| `main/config.h` | 管脚、AP 名称/密码、数据端点、默认值与上下限 |
+| `main/main.c` | 入口、WiFi 连接/配网流程、按键、LED 模式输出、页面表与轮换（滑动动画）、历史样本与预测、待机时钟/息屏、独立 fetch 任务（逐账号抓取，结果互斥锁快照） |
+| `main/config.h` | 管脚、AP 名称前缀/密码、数据端点、默认值与上下限 |
 | `main/settings.c/.h` | NVS 配置（WiFi、刷新/轮换间隔、语言、LED、最多 6 个账号），互斥快照存取 |
 | `main/display.c/.h` | SSD1306 I2C 驱动（含开关屏/对比度；地址与 SDA/SCL 引脚由 `display_init(addr, sda, scl)` 传入，来自设置）、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
 | `main/fonts_data.c/.h` | **生成文件**：等宽字体数据（8×8 英文单元 + 16×16 中文子集，不要手改） |
@@ -56,14 +56,14 @@
 ### 语言与资源
 - 纯 C（禁止 C++ 语法，如 lambda、raw string）；新增组件依赖同步写入 `main/CMakeLists.txt` 的 `REQUIRES`。
 - 嵌入页面通过 `EMBED_TXTFILES`，符号名为 `_binary_<文件名把点换成下划线>_start`；新增页面须加入 `main/CMakeLists.txt`。
-- ESP32-C3 约 400KB SRAM：避免大缓冲/大栈；主任务栈 12KB（TLS 握手在主任务中进行）。
+- ESP32-C3 约 400KB SRAM：避免大缓冲/大栈；主任务栈 12KB，独立 fetch 任务栈 12KB（TLS 握手在 fetch 任务中进行）。
 
 ### 并发与状态
-- 主任务负责 OLED、LED、按键和抓取循环；httpd 运行在独立任务。
+- 主任务负责 OLED、LED、按键和页面轮换；网络抓取在独立 fetch 任务；httpd/DNS 运行在独立任务。结果与历史由 `s_data_lock` 互斥锁保护，主任务通过版本号快照（`s_data_version`）按需同步。
 - 共享配置只能通过 `settings_get()` / `settings_set()` 快照访问，不要直接读写内部变量。
 - `/status` 的账号结果通过 `web_update_account()` / `web_reset_accounts()` 维护；网页改配置后置一次性标志，主循环通过 `web_consume_config_changed()` 消费。
 - 配置变更处理：仅当账号列表或刷新间隔变化时才重置抓取周期；语言、轮换间隔、LED 变更就地生效，不重置已抓取结果。
-- 抓取周期每次主循环只抓取一个账号（单次 HTTP 超时 10 秒），保证按键/轮换/LED 的响应。
+- fetch 任务按刷新周期逐账号抓取（单次 HTTP 超时 10 秒），主任务以 10ms tick 独立处理按键/动画/LED，抓取期间屏幕不卡顿；每次结果更新递增版本号并通知主任务重绘。
 
 ### OLED（`display.c` / `ui.c`）
 - 128×64 单色；帧缓冲为 8 页 × 128 字节，每字节为一列上的垂直 8 像素。
@@ -84,7 +84,7 @@
 - 表情渲染（`face.c`）：`face_render(t_ms, mood, allow_racing)` 清屏→绘制→`display_flush()`，由待机分支调用（无标题条，全屏 128×64）；`allow_racing` 来自 `face_mask & FACE_MASK_RACING`。
 - 待机表情多选与轮换：进入待机时用 `pick_face_mood(compute_face_mood(...), cfg->face_mask)` 作为初始表情；待机显示表情时每 `rotate_sec` 通过 `next_enabled_mood(current, mask)`（顺序 HAPPY→RACING→IDLE→WORRIED→STRESSED→DIZZY→SLEEPY，仅取已启用项）轮换表情；`FACE_RACING` 既是可轮播的独立表情（`face_render` 在 `mood == FACE_RACING` 时持续渲染飙车姿态），也会在 HAPPY 且启用 racing 位时作为彩蛋按约 1/6 概率出现（`STANDBY_FACE` 每个间隔切换一次，`STANDBY_BOTH` 每次切回表情时切换；仅一种启用时不变），切换带滑动动画。`pick_face_mood(wanted, cfg->face_mask)` 在所需情绪被禁用时按固定优先级回退到最接近的已启用情绪（如 STRESSED→WORRIED→HAPPY→IDLE…），至少保留一种情绪（保存/导入接口拒绝无情绪位的配置，NVS 加载非法值回退默认）；配置来源：设备网页「待机表情」复选与烧录配置 JSON `face{idle,happy,worried,stressed,dizzy,sleepy,racing}`。`compute_face_mood(cfg, results, net)` 在 `main.c`：断网→`FACE_SLEEPY`；无有效数据且出错→`FACE_DIZZY`、无数据→`FACE_IDLE`；最差 ≥90%/限流/余额不可用→`FACE_STRESSED`；≥75% 或余额 ≤10 或存在错误→`FACE_WORRIED`；否则 `FACE_HAPPY`。动画全部由 `t_ms` 伪随机驱动（眨眼含偶发双眨、瞳孔扫视、2.6s 周期的 1.0s 变化姿态、抖动/汗珠/泪滴/zzz/泡泡等）；开心情绪每 6 个周期左右会触发一次约 1.2s 的**飙车姿态**（护目镜/墨镜 + 速度线 + 格子旗 + GO! + 抖动），配色块均用纯几何/像素绘制，不依赖字体点阵。**不要引入 RoboEyes 或其它第三方眼库**。
 - 待机/息屏：`DISP_PAGE` / `DISP_STANDBY` / `DISP_OFF`。空闲时间以最后一次 BOOT 按键、网页保存或唤醒时刻起算；`screen_timeout_sec` 优先于 `clock_timeout_sec`；息屏用 `display_set_power(false)`（`0xAE`），期间跳过渲染但抓取/LED 继续；进入/离开待机或息屏时强制重绘，返回 `DISP_PAGE` 时重置轮换计时；唤醒按键不翻页。对比度用 `display_set_contrast()`，配置变化时应用。
-- 趋势数据：`history_t`（每账号 36 个 `hist_sample_t`，main.c 静态数组 `s_hist`，随配置重置清空）；成功抓取时记录：OpenCode 为三窗口最大百分比 ×100，DeepSeek 为余额（分）；`ts` 仅在 SNTP 对时后写入（≥1.7e9），预测要求 ≥2 样本且跨度 ≥ `TREND_MIN_SPAN_SEC`（60s）。
+- 趋势数据：`history_t`（每账号 36 个 `hist_sample_t`，main.c 中 fetch 任务写 `s_data_hist`、主任务渲染快照 `s_ui_hist`，随配置重置清空）；成功抓取时记录：OpenCode 为三窗口最大百分比 ×100，DeepSeek 为余额（分）；`ts` 仅在 SNTP 对时后写入（≥1.7e9），预测要求 ≥2 样本且跨度 ≥ `TREND_MIN_SPAN_SEC`（60s）。
 - 中文：16×16 子集 `font_cjk`（bit15 为最左列），只包含界面实际用到的字。
 - 新增中文文案必须：把字加入 `tools/gen_fonts.py` 的 `CJK_CHARS` → 运行脚本重新生成 `main/fonts_data.c`（提交生成物）；不得手改生成文件。
 

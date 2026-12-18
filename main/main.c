@@ -6,6 +6,7 @@
 
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_netif.h"
@@ -15,6 +16,7 @@
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 #include "config.h"
 #include "settings.h"
@@ -219,7 +221,14 @@ static void time_sync_start(void)
 
 static void portal_run(void)
 {
-    ESP_LOGI(TAG, "entering provisioning portal, AP '%s'", AP_SSID);
+    // Fixed prefix + random suffix, regenerated whenever the portal starts.
+    // Keep the total <= 16 chars so it fits one 8px-font line on the 128px OLED.
+    char ap_ssid[32];
+    const unsigned rand_mask = (1u << (AP_SSID_RAND_HEX_DIGITS * 4)) - 1u;
+    snprintf(ap_ssid, sizeof(ap_ssid), "%s%0*X", AP_SSID_PREFIX,
+             AP_SSID_RAND_HEX_DIGITS, (unsigned)(esp_random() & rand_mask));
+
+    ESP_LOGI(TAG, "entering provisioning portal, AP '%s'", ap_ssid);
 
     if (s_sta_netif) {
         esp_wifi_disconnect();
@@ -228,8 +237,8 @@ static void portal_run(void)
 
     wifi_config_t ap;
     memset(&ap, 0, sizeof(ap));
-    strncpy((char *)ap.ap.ssid, AP_SSID, sizeof(ap.ap.ssid) - 1);
-    ap.ap.ssid_len = strlen(AP_SSID);
+    strncpy((char *)ap.ap.ssid, ap_ssid, sizeof(ap.ap.ssid) - 1);
+    ap.ap.ssid_len = strlen(ap_ssid);
     strncpy((char *)ap.ap.password, AP_PASS, sizeof(ap.ap.password) - 1);
     ap.ap.channel = 1;
     ap.ap.max_connection = 4;
@@ -243,7 +252,7 @@ static void portal_run(void)
     web_set_net(true, false, "192.168.4.1");
     web_dns_start();
     display_set_power(true);
-    ui_portal_screen();
+    ui_portal_screen(ap_ssid);
 
     uint32_t start = now_ms();
     const uint32_t timeout_ms = 10 * 60 * 1000;  // 10 minutes
@@ -272,7 +281,9 @@ static void portal_run(void)
 typedef enum { PAGE_SUMMARY = 0, PAGE_USAGE, PAGE_TREND } page_kind_t;
 typedef enum { DISP_PAGE = 0, DISP_STANDBY, DISP_OFF } disp_mode_t;
 
-static history_t s_hist[MAX_ACCOUNTS];
+// Main-task snapshot of history used by rendering. The fetch task owns the
+// authoritative copies (s_data_hist) and they are synced via the data mutex.
+static history_t s_ui_hist[MAX_ACCOUNTS];
 
 static uint8_t total_pages(uint8_t count, uint8_t flags)
 {
@@ -356,6 +367,199 @@ static void record_history(history_t *h, uint8_t type, const account_result_t *r
     time_t t = time(NULL);
     uint32_t ts = (t >= 1700000000) ? (uint32_t)t : 0;
     hist_push(h, val, ts);
+}
+
+// ---------------------------------------------------------------------------
+// Background fetch task + shared result store
+// ---------------------------------------------------------------------------
+//
+// Network I/O (HTTPS/TLS can block for up to 10 s) runs in its own FreeRTOS
+// task so the main task keeps servicing buttons, OLED animation, page rotation
+// and the LED. Results/history live behind s_data_lock; the main task only
+// copies a snapshot when s_data_version changes.
+
+static SemaphoreHandle_t s_data_lock;
+static account_result_t s_data_results[MAX_ACCOUNTS];
+static history_t s_data_hist[MAX_ACCOUNTS];
+static uint32_t s_data_version;
+static uint32_t s_data_generation;
+static volatile bool s_fetch_active;
+static volatile bool s_fetch_net_ok;
+static volatile bool s_fetch_refresh_now;
+static volatile bool s_fetch_busy;
+static TaskHandle_t s_fetch_task;
+static settings_t s_fetch_cfg;
+
+static void fetch_wakeup(void)
+{
+    if (s_fetch_task) xTaskNotifyGive(s_fetch_task);
+}
+
+static void fetch_request_refresh(void)
+{
+    s_fetch_refresh_now = true;
+    fetch_wakeup();
+}
+
+// Sleep until timeout or a wakeup from the main task (config / manual refresh).
+// Short slices let the task re-check power/network state cheaply.
+static void fetch_task_sleep(uint32_t ms)
+{
+    if (ms == 0) return;
+    if (ms > 1000) ms = 1000;
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));
+}
+
+static void shared_data_reset(bool err_net)
+{
+    xSemaphoreTake(s_data_lock, portMAX_DELAY);
+    memset(s_data_results, 0, sizeof(s_data_results));
+    memset(s_data_hist, 0, sizeof(s_data_hist));
+    if (err_net) {
+        for (int i = 0; i < MAX_ACCOUNTS; i++) s_data_results[i].err = USAGE_ERR_NET;
+    }
+    s_data_generation++;
+    s_data_version++;
+    web_reset_accounts();
+    xSemaphoreGive(s_data_lock);
+}
+
+static void shared_data_net_lost(void)
+{
+    xSemaphoreTake(s_data_lock, portMAX_DELAY);
+    for (int i = 0; i < MAX_ACCOUNTS; i++) s_data_results[i].err = USAGE_ERR_NET;
+    s_data_generation++;  // discard any in-flight fetch result
+    s_data_version++;
+    xSemaphoreGive(s_data_lock);
+}
+
+// Copies the latest shared results/history into main-task-owned buffers when
+// the version changed. Returns true if the caller should redraw immediately.
+static bool shared_data_snapshot(account_result_t *out_results, history_t *out_hist,
+                                 uint32_t *seen_version)
+{
+    bool changed = false;
+    xSemaphoreTake(s_data_lock, portMAX_DELAY);
+    if (*seen_version != s_data_version) {
+        *seen_version = s_data_version;
+        memcpy(out_results, s_data_results, sizeof(s_data_results));
+        memcpy(out_hist, s_data_hist, sizeof(s_data_hist));
+        changed = true;
+    }
+    xSemaphoreGive(s_data_lock);
+    return changed;
+}
+
+static void fetch_task(void *arg)
+{
+    (void)arg;
+    uint32_t next_cycle_ms = now_ms();
+    bool was_active = false;
+
+    while (1) {
+        if (!s_fetch_active) {
+            was_active = false;
+            fetch_task_sleep(500);
+            next_cycle_ms = now_ms();
+            continue;
+        }
+        if (!was_active) {
+            was_active = true;
+            next_cycle_ms = now_ms();
+        }
+        if (!s_fetch_net_ok) {
+            fetch_task_sleep(500);
+            next_cycle_ms = now_ms();
+            continue;
+        }
+        if (s_fetch_refresh_now) {
+            s_fetch_refresh_now = false;
+            next_cycle_ms = now_ms();
+        }
+
+        uint32_t now = now_ms();
+        int32_t remain = (int32_t)(next_cycle_ms - now);
+        if (remain > 0) {
+            fetch_task_sleep((uint32_t)remain);
+            continue;
+        }
+
+        settings_get(&s_fetch_cfg);
+        uint8_t count = s_fetch_cfg.account_count;
+        if (count == 0) {
+            next_cycle_ms = now_ms() + 5000;
+            continue;
+        }
+
+        uint32_t gen;
+        xSemaphoreTake(s_data_lock, portMAX_DELAY);
+        gen = s_data_generation;
+        xSemaphoreGive(s_data_lock);
+
+        bool cycle_error = false;
+        bool restart = false;
+
+        for (uint8_t i = 0; i < count; i++) {
+            if (!s_fetch_active || !s_fetch_net_ok) {
+                restart = true;
+                break;
+            }
+
+            account_result_t work;
+            bool stale = false;
+            xSemaphoreTake(s_data_lock, portMAX_DELAY);
+            if (s_data_generation != gen) {
+                stale = true;
+            } else {
+                work = s_data_results[i];  // keep old valid fields on failure
+            }
+            xSemaphoreGive(s_data_lock);
+            if (stale) {
+                restart = true;
+                break;
+            }
+
+            const account_t *acc = &s_fetch_cfg.accounts[i];
+            s_fetch_busy = true;
+            usage_err_t err;
+            if (acc->type == ACC_TYPE_DEEPSEEK) {
+                err = deepseek_fetch(acc->api_key, &work);
+            } else {
+                err = usage_fetch(acc->api_key, &work);
+            }
+            s_fetch_busy = false;
+
+            bool wrote = false;
+            xSemaphoreTake(s_data_lock, portMAX_DELAY);
+            if (s_data_generation == gen && s_fetch_active && s_fetch_net_ok) {
+                s_data_results[i] = work;
+                if (err == USAGE_OK) {
+                    record_history(&s_data_hist[i], acc->type, &work);
+                }
+                s_data_version++;
+                web_update_account(i, &work);
+                wrote = true;
+            }
+            xSemaphoreGive(s_data_lock);
+
+            if (!wrote) {
+                restart = true;
+                break;
+            }
+            if (err != USAGE_OK) cycle_error = true;
+            if (s_fetch_refresh_now) {
+                restart = true;
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(1));  // yield between accounts
+        }
+
+        if (restart) {
+            next_cycle_ms = now_ms();
+            continue;
+        }
+        next_cycle_ms = now_ms() + (cycle_error ? 15000 : (uint32_t)s_fetch_cfg.refresh_sec * 1000);
+    }
 }
 
 static void led_for_accounts(const settings_t *cfg, const account_result_t *results, bool net)
@@ -576,7 +780,7 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
                 ui_error_from_usage(lang, acc->name, page, tp, r);
             }
         } else {
-            ui_trend_screen(lang, acc->name, page, tp, acc->type, r, &s_hist[ai]);
+            ui_trend_screen(lang, acc->name, page, tp, acc->type, r, &s_ui_hist[ai]);
         }
     }
     if (animate) display_alt_slide(6, 18);
@@ -588,12 +792,20 @@ static void monitor_loop(void)
     wifi_get_ip_str(ip, sizeof(ip));
     web_set_net(false, true, ip);
     time_sync_start();
-    web_reset_accounts();
 
     account_result_t results[MAX_ACCOUNTS];
-    memset(results, 0, sizeof(results));
-    for (int i = 0; i < MAX_ACCOUNTS; i++) results[i].err = USAGE_ERR_NET;
-    memset(s_hist, 0, sizeof(s_hist));
+    uint32_t seen_version = 0;
+    shared_data_reset(true);
+    shared_data_snapshot(results, s_ui_hist, &seen_version);
+
+    if (!s_fetch_task) {
+        if (xTaskCreate(fetch_task, "fetch", 12288, NULL, 1, &s_fetch_task) != pdPASS) {
+            ESP_LOGE(TAG, "fetch task create failed");
+        }
+    }
+    s_fetch_active = true;
+    s_fetch_net_ok = wifi_sta_has_ip();
+    fetch_request_refresh();
 
     settings_t cfg;
     settings_get(&cfg);
@@ -602,16 +814,11 @@ static void monitor_loop(void)
     uint8_t page = 0;
     uint32_t start_ms = now_ms();
     uint32_t last_rotate = start_ms;
-    uint32_t next_cycle = start_ms;
     uint32_t last_render = 0;
     uint32_t last_reconnect = 0;
     uint32_t last_led = 0;
     uint32_t last_input = start_ms;
-    bool cycle_active = false;
-    bool cycle_had_error = false;
-    uint8_t fetch_i = 0;
     bool first = true;
-    bool led_fetching = false;
     bool net_state = true;
     bool animate_next = false;
     bool auto_paused = false;      // paused by a manual BOOT page switch
@@ -626,10 +833,19 @@ static void monitor_loop(void)
 
     while (1) {
         uint32_t now = now_ms();
-        settings_get(&cfg);
+        // Settings only change from the LAN web save handler; avoid copying
+        // the whole settings snapshot every loop tick.
+        bool cfg_changed = web_consume_config_changed();
+        if (first) cfg_changed = true;
+        if (cfg_changed) settings_get(&cfg);
         uint8_t lang = cfg.lang;
         uint8_t count = cfg.account_count;
         uint8_t tp = total_pages(count, cfg.display_flags);
+
+        // Pull fresh results/history produced by the background fetch task.
+        if (shared_data_snapshot(results, s_ui_hist, &seen_version)) {
+            last_render = 0;
+        }
 
         if (cfg.screen_contrast != applied_contrast) {
             applied_contrast = cfg.screen_contrast;
@@ -639,7 +855,7 @@ static void monitor_loop(void)
         // Settings changed from the LAN web page (or first iteration):
         // only reset the fetch state when accounts/refresh changed; LED,
         // screen or language tweaks are applied in place.
-        if (first || web_consume_config_changed()) {
+        if (cfg_changed) {
             bool reset_all = first;
             if (!first) {
                 // OLED address / I2C pins are applied at display init, so a change
@@ -666,15 +882,11 @@ static void monitor_loop(void)
                      reset_all ? " (reset)" : "", count,
                      (unsigned long)cfg.refresh_sec, cfg.rotate_sec, lang, cfg.led_mode);
             if (reset_all) {
-                memset(results, 0, sizeof(results));
-                for (int i = 0; i < MAX_ACCOUNTS; i++) results[i].err = USAGE_ERR_NET;
-                memset(s_hist, 0, sizeof(s_hist));
-                web_reset_accounts();
+                shared_data_reset(true);
+                shared_data_snapshot(results, s_ui_hist, &seen_version);
+                fetch_request_refresh();
                 page = 0;
                 last_rotate = now;
-                next_cycle = now;
-                cycle_active = false;
-                fetch_i = 0;
                 animate_next = false;
                 auto_paused = false;
             }
@@ -690,6 +902,9 @@ static void monitor_loop(void)
 
         if (btn == BTN_LONG) {
             ESP_LOGI(TAG, "long press: switching to provisioning portal");
+            s_fetch_active = false;
+            s_fetch_net_ok = false;
+            fetch_wakeup();
             if (s_sta_netif) esp_wifi_disconnect();
             portal_run();
             return;
@@ -709,8 +924,7 @@ static void monitor_loop(void)
                 last_render = 0;
             } else {
                 ESP_LOGI(TAG, "short press: refresh now");
-                next_cycle = now;
-                cycle_active = false;
+                fetch_request_refresh();
             }
         }
 
@@ -724,11 +938,18 @@ static void monitor_loop(void)
             }
             if (net_state) {
                 net_state = false;
-                for (int i = 0; i < MAX_ACCOUNTS; i++) results[i].err = USAGE_ERR_NET;
+                s_fetch_net_ok = false;
+                shared_data_net_lost();
+                shared_data_snapshot(results, s_ui_hist, &seen_version);
+                fetch_wakeup();
                 last_render = 0;
             }
         } else {
-            net_state = true;
+            if (!net_state || !s_fetch_net_ok) {
+                net_state = true;
+                s_fetch_net_ok = true;
+                fetch_request_refresh();
+            }
         }
 
         // Idle handling: standby (clock / mascot face / both rotating), then screen off.
@@ -796,54 +1017,8 @@ static void monitor_loop(void)
             last_render = 0;
         }
 
-        // Fetch cycle: one account per loop iteration so the UI stays responsive.
-        if (!cycle_active && count > 0 && net && (int32_t)(now - next_cycle) >= 0) {
-            cycle_active = true;
-            cycle_had_error = false;
-            fetch_i = 0;
-        }
-        if (!cycle_active && count == 0 && (int32_t)(now - next_cycle) >= 0) {
-            next_cycle = now + 5000;
-            last_render = 0;
-        }
-        if (!cycle_active && !net && (int32_t)(now - next_cycle) >= 0) {
-            next_cycle = now + 5000;
-            last_render = 0;
-        }
-
-        if (cycle_active) {
-            if (!net) {
-                cycle_active = false;
-                next_cycle = now + 5000;
-            } else if (fetch_i >= count) {
-                cycle_active = false;
-                uint32_t wait_ms = cycle_had_error ? 15000 : (uint32_t)cfg.refresh_sec * 1000;
-                next_cycle = now_ms() + wait_ms;
-            } else {
-                const account_t *acc = &cfg.accounts[fetch_i];
-                account_result_t *r = &results[fetch_i];
-
-                led_fetching = true;
-                led_update(&cfg, results, net, true);
-
-                usage_err_t err;
-                if (acc->type == ACC_TYPE_DEEPSEEK) {
-                    err = deepseek_fetch(acc->api_key, r);
-                } else {
-                    err = usage_fetch(acc->api_key, r);
-                }
-                if (err != USAGE_OK) {
-                    cycle_had_error = true;
-                } else {
-                    record_history(&s_hist[fetch_i], acc->type, r);
-                }
-                web_update_account(fetch_i, r);
-
-                led_fetching = false;
-                fetch_i++;
-                last_render = 0;  // redraw current page with fresh data
-            }
-        }
+        // Network fetching runs in fetch_task; this loop only renders the
+        // latest snapshot, so HTTPS/TLS latency never blocks the OLED or keys.
 
         if (disp == DISP_STANDBY) {
             bool show_face;
@@ -877,10 +1052,12 @@ static void monitor_loop(void)
 
         if ((uint32_t)(now - last_led) >= 40) {
             last_led = now;
-            led_update(&cfg, results, net, led_fetching);
+            led_update(&cfg, results, net, net && s_fetch_busy);
         }
 
-        vTaskDelay(pdMS_TO_TICKS(50));
+        // Short tick keeps button/rotation timing and face animation smooth
+        // without busy-waiting (fetch/TLS work runs in the background task).
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
 
@@ -900,6 +1077,13 @@ void app_main(void)
     button_init();
 
     settings_init();
+
+    s_data_lock = xSemaphoreCreateMutex();
+    if (!s_data_lock) {
+        ESP_LOGE(TAG, "failed to create data mutex");
+        esp_restart();
+    }
+
     // Import optional settings written by the web flasher (provision partition)
     // before initialising the display so a configured OLED address / pins apply.
     provision_import_and_clear();

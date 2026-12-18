@@ -11,8 +11,10 @@
 #define OLED_WIDTH 128
 #define OLED_HEIGHT 64
 
-// SoftAP used for provisioning
-#define AP_SSID "OpenCode-Mon"
+// SoftAP used for provisioning: fixed prefix + 3 random hex suffix (e.g. OpenCode-Mon-3F9)
+// Prefix (13) + suffix (3) = 16 chars max so it fits the 128px OLED line (8px per char).
+#define AP_SSID_PREFIX "OpenCode-Mon-"
+#define AP_SSID_RAND_HEX_DIGITS 3
 #define AP_PASS "12345678"
 
 // OpenCode Go subscription usage endpoint
@@ -31,4 +33,4 @@
 
 // Application info
 #define APP_NAME "OpenCode Monitor"
-#define APP_VERSION "1.5.0"
+#define APP_VERSION "1.5.1"

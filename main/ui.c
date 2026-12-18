@@ -223,7 +223,7 @@ void ui_message_screen(uint8_t lang, ui_msg_t msg, const char *sub)
     display_flush();
 }
 
-void ui_portal_screen(void)
+void ui_portal_screen(const char *ap_ssid)
 {
     display_clear();
     display_text_ascii_centered(2, "OPENCODE GO", 1);
@@ -234,7 +234,7 @@ void ui_portal_screen(void)
     } else {
         display_text_ascii_12_centered(18, "SETUP AP");
     }
-    display_text_ascii_centered(36, AP_SSID, 1);
+    display_text_ascii_centered(36, ap_ssid, 1);
     char pw[24];
     snprintf(pw, sizeof(pw), "PW %s", AP_PASS);
     display_text_ascii_centered(45, pw, 1);
