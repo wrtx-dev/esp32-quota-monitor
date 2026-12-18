@@ -395,7 +395,7 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.5.0</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.5.1</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -485,7 +485,7 @@ ZH_HOME = dict(
       <ol class="steps">
         <li><strong>连接开发板</strong>用支持数据传输的 USB-C 线把 ESP32-C3（ESP32-C3 Zero）接到电脑，无需安装额外驱动（使用芯片原生 USB 串口）。</li>
         <li><strong>选择串口</strong>点击「连接设备并开始烧录」，在浏览器弹出的列表里选择对应串口并允许访问。若列表为空或连接失败，按住 BOOT 键后重新插拔再试。</li>
-        <li><strong>等待完成</strong>烧录约 10–20 秒，完成后设备自动重启：屏幕显示「配置模式」热点 <code>OpenCode-Mon</code>（密码 <code>12345678</code>），或直接连接已保存的 WiFi。</li>
+        <li><strong>等待完成</strong>烧录约 10–20 秒，完成后设备自动重启：屏幕显示「配置模式」热点 <code>OpenCode-Mon-XXX</code>（随机后缀见屏幕，密码 <code>12345678</code>），或直接连接已保存的 WiFi。</li>
       </ol>
     </section>
 
@@ -565,7 +565,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.5.0",
+                "softwareVersion": "1.5.1",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -748,7 +748,7 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.5.0</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.5.1</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -839,7 +839,7 @@ EN_HOME = dict(
       <ol class="steps">
         <li><strong>Connect the board</strong>Plug the ESP32-C3 (ESP32-C3 Zero) into the computer with a data-capable USB-C cable. No extra drivers are required for the native USB serial port.</li>
         <li><strong>Pick the serial port</strong>Click "Connect &amp; flash" and choose the device in the browser's port picker. If nothing appears or connecting fails, hold BOOT while re-plugging, then retry.</li>
-        <li><strong>Wait for completion</strong>Flashing takes about 10–20 seconds; the board restarts automatically and opens the <code>OpenCode-Mon</code> setup hotspot (password <code>12345678</code>) or joins the saved WiFi.</li>
+        <li><strong>Wait for completion</strong>Flashing takes about 10–20 seconds; the board restarts automatically and opens the <code>OpenCode-Mon-XXX</code> setup hotspot (random suffix shown on screen, password <code>12345678</code>) or joins the saved WiFi.</li>
       </ol>
     </section>
 
@@ -919,7 +919,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.5.0",
+                "softwareVersion": "1.5.1",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
