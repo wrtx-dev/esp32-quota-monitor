@@ -58,7 +58,7 @@ UI = {
     "zh": {
         "lang_attr": "zh-CN",
         "brand": "ESP32-C3 在线烧录",
-        "nav": {"home": "首页", "flash": "在线烧录", "download": "下载固件", "wiring": "接线图", "faq": "常见问题"},
+        "nav": {"home": "首页", "flash": "在线烧录", "download": "下载固件", "wiring": "接线图", "bom": "物料清单", "faq": "常见问题"},
         "lang_switch": "EN",
         "lang_switch_hreflang": "en",
         "theme": {"auto": "◐ 自动", "light": "☀ 浅色", "dark": "☾ 深色"},
@@ -74,7 +74,7 @@ UI = {
     "en": {
         "lang_attr": "en",
         "brand": "ESP32-C3 Web Flasher",
-        "nav": {"home": "Home", "flash": "Flash", "download": "Download", "wiring": "Wiring", "faq": "FAQ"},
+        "nav": {"home": "Home", "flash": "Flash", "download": "Download", "wiring": "Wiring", "bom": "BOM", "faq": "FAQ"},
         "lang_switch": "中文",
         "lang_switch_hreflang": "zh-CN",
         "theme": {"auto": "◐ Auto", "light": "☀ Light", "dark": "☾ Dark"},
@@ -164,6 +164,7 @@ def header(lang, active, admin=False):
             (home + "#flash", u["nav"]["flash"], False),
             (home + "#download", u["nav"]["download"], False),
             (home + "#wiring", u["nav"]["wiring"], False),
+            (home + "#bom", u["nav"]["bom"], False),
             (faq, u["nav"]["faq"], active == "faq"),
         ]
         links = "".join(
@@ -541,6 +542,28 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       <div class="notice warn">注意：OLED 模块只能使用 3.3V 供电；I2C 连线尽量短（≤ 20 cm）。若屏幕无显示，先检查 3V3/GND 与 SDA/SCL 是否接反或虚接；排针需自行焊接（ESP32-C3-Zero-M 为预焊排针版本）。</div>
     </section>
 
+
+    <section class="card" id="bom">
+      <h2>物料清单（BOM）</h2>
+      <p class="ssd1306-emphasis">⚠️ OLED 屏必须使用 <strong>SSD1306 驱动芯片</strong>（0.96 英寸 / 128×64 / 4 针 I2C）</p>
+      <div class="table-wrap">
+        <table class="pin-table">
+          <thead>
+            <tr><th>物料</th><th>数量</th><th>规格 / 要求</th><th>备注</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ESP32-C3-Zero 开发板</td><td>1 块</td><td>Waveshare ESP32-C3-Zero，ESP32-C3，4MB Flash，原生 USB-C</td><td>推荐预焊排针版本；配支持数据传输的 USB-C 线</td></tr>
+            <tr><td><strong>0.96" OLED 模块</strong></td><td>1 块</td><td><strong>必须 SSD1306 驱动</strong>；128×64；4 针 I2C（IIC）；3.3V；常见地址 0x3C / 0x3D（固件支持自动检测）</td><td><strong>不要买 SH1106 / SSD1309 / 7 针 SPI / 0.91" 128×32</strong></td></tr>
+            <tr><td>杜邦线（母对母）或 4P 连接线</td><td>4 根</td><td>2.54 mm，长度尽量 ≤20 cm</td><td>按接线图连接 VCC / GND / SDA / SCL</td></tr>
+            <tr><td>USB-C 数据线</td><td>1 根</td><td>支持数据传输（非仅充电线）</td><td>用于供电与在线烧录</td></tr>
+            <tr><td>2.54 mm 4P 排针 / 排母（按需）</td><td>1 组</td><td>直针或弯针，视安装方式而定</td><td>OLED 模块若未预焊排针需自行焊接</td></tr>
+            <tr><td>4.7 kΩ 电阻（可选）</td><td>2 个</td><td>仅当 OLED 模块不带 I2C 上拉时</td><td>SDA / SCL 各接 3V3；多数模块已自带</td></tr>
+            <tr><td>PCB1 / PCB2 转接板（可选）</td><td>1 块</td><td>仓库 hardware 工程；PCB2 带两个裸铜触摸焊盘</td><td>不用转接板也可用杜邦线直连</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">以上为单台设备所需物料（不含焊接工具）。购买 OLED 时请以商品页或模块背面丝印确认 <strong>SSD1306</strong>，并核对模块引脚顺序（常见 GND/VCC/SCL/SDA 或 VCC/GND/SCL/SDA）。</p>
+    </section>
 
     <section class="card" id="oled-guide">
       <h2>OLED 屏幕选购指南</h2>
@@ -925,6 +948,28 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       <div class="notice warn">Note: the OLED module is 3.3V only, and I2C wires should stay short (≤ 20 cm). If the display stays dark, re-check 3V3/GND and SDA/SCL for swapped or loose wires. Pin headers must be soldered (ESP32-C3-Zero-M comes with pre-soldered headers).</div>
     </section>
 
+
+    <section class="card" id="bom">
+      <h2>Bill of Materials (BOM)</h2>
+      <p class="ssd1306-emphasis">⚠️ The OLED display must use an <strong>SSD1306 controller</strong> (0.96", 128×64, 4-pin I2C)</p>
+      <div class="table-wrap">
+        <table class="pin-table">
+          <thead>
+            <tr><th>Part</th><th>Qty</th><th>Spec / requirement</th><th>Notes</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>ESP32-C3-Zero board</td><td>1</td><td>Waveshare ESP32-C3-Zero, ESP32-C3, 4MB Flash, native USB-C</td><td>Pre-soldered headers recommended; use a data-capable USB-C cable</td></tr>
+            <tr><td><strong>0.96" OLED module</strong></td><td>1</td><td><strong>Must use an SSD1306 controller</strong>; 128×64; 4-pin I2C (IIC); 3.3V; common address 0x3C / 0x3D (firmware auto-detects)</td><td><strong>Do not buy SH1106 / SSD1309 / 7-pin SPI / 0.91" 128×32</strong></td></tr>
+            <tr><td>Female-to-female jumper wires or 4P cable</td><td>4</td><td>2.54 mm, keep length ≤20 cm where possible</td><td>Wire VCC / GND / SDA / SCL per the wiring diagram</td></tr>
+            <tr><td>USB-C data cable</td><td>1</td><td>Supports data (not charge-only)</td><td>For power and web flashing</td></tr>
+            <tr><td>2.54 mm 4P pin header / socket (as needed)</td><td>1 set</td><td>Straight or right-angle depending on mounting</td><td>Solder it yourself if the OLED module comes without a header</td></tr>
+            <tr><td>4.7 kΩ resistors (optional)</td><td>2</td><td>Only if the OLED module has no I2C pull-ups</td><td>Pull SDA / SCL to 3V3; most modules include them</td></tr>
+            <tr><td>PCB1 / PCB2 adapter board (optional)</td><td>1</td><td>From the repository hardware project; PCB2 includes two bare touch pads</td><td>Jumper wires work fine without an adapter</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">This is the bill of materials for one device (tools/solder not included). Confirm <strong>SSD1306</strong> on the listing or module silkscreen when buying the OLED, and check the module pin order (common orders: GND/VCC/SCL/SDA or VCC/GND/SCL/SDA).</p>
+    </section>
 
     <section class="card" id="oled-guide">
       <h2>OLED display buying guide</h2>

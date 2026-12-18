@@ -616,3 +616,23 @@ input:focus, select:focus {
   accent-color: var(--primary);
   flex: none;
 }
+
+/* ---------- SSD1306 emphasis + BOM ---------- */
+.ssd1306-emphasis {
+  margin: 14px 0 16px;
+  padding: 14px 16px;
+  border: 2px solid var(--warn-border);
+  border-radius: 12px;
+  background: var(--warn-bg);
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
+}
+
+.ssd1306-emphasis strong { font-weight: 900; color: var(--warn-text); }
+
+@media (max-width: 600px) {
+  .ssd1306-emphasis { font-size: 18px; }
+}
