@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <math.h>
 #include <time.h>
 
 #include "esp_http_server.h"
@@ -28,6 +29,8 @@ extern const char portal_en_html_start[] asm("_binary_portal_en_html_start");
 
 static httpd_handle_t s_server;
 static SemaphoreHandle_t s_lock;
+static esp_timer_handle_t s_restart_timer;
+static portMUX_TYPE s_cfg_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool s_config_changed;
 
 static struct {
@@ -38,6 +41,17 @@ static struct {
 
 static account_result_t s_results[MAX_ACCOUNTS];
 static bool s_result_valid[MAX_ACCOUNTS];
+static volatile uint32_t s_last_activity_ms;
+
+void web_note_activity(void)
+{
+    s_last_activity_ms = (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+uint32_t web_last_activity_ms(void)
+{
+    return s_last_activity_ms;
+}
 
 // ---------------------------------------------------------------------------
 // DNS captive portal
@@ -71,12 +85,18 @@ static void dns_server_task(void *arg)
         uint16_t qtype = (rx[pos] << 8) | rx[pos + 1];
         int q_end = pos + 4;
 
-        // Reply: copy header + question, set QR/AA, RD copied
+        // Reply: copy header + question, rebuild counts and flags explicitly
         memcpy(tx, rx, q_end);
-        tx[2] = 0x81 | (rx[2] & 0x01);  // QR=1, AA=1 (opcode 0), RD copied
-        tx[3] = 0x80;                   // RA=0, RCODE=0
+        tx[2] = 0x84 | (rx[2] & 0x01);  // QR=1, AA=1 (opcode 0), RD copied
+        tx[3] = 0x00;                   // RA=0, RCODE=0
+        tx[4] = 0x00;
+        tx[5] = 0x01;                   // QDCOUNT = 1
         tx[6] = 0x00;
-        tx[7] = 0x01;                   // QDCOUNT = 1
+        tx[7] = 0x00;                   // ANCOUNT = 0 (filled below)
+        tx[8] = 0x00;
+        tx[9] = 0x00;                   // NSCOUNT = 0
+        tx[10] = 0x00;
+        tx[11] = 0x00;                  // ARCOUNT = 0 (strip EDNS/OPT)
         int out = q_end;
         uint16_t ancount = 0;
 
@@ -190,8 +210,11 @@ void web_reset_accounts(void)
 
 bool web_consume_config_changed(void)
 {
-    bool changed = s_config_changed;
+    bool changed;
+    taskENTER_CRITICAL(&s_cfg_mux);
+    changed = s_config_changed;
     s_config_changed = false;
+    taskEXIT_CRITICAL(&s_cfg_mux);
     return changed;
 }
 
@@ -231,6 +254,7 @@ static void add_meter_json(cJSON *parent, const char *name, const usage_meter_t 
 
 static esp_err_t status_handler(httpd_req_t *req)
 {
+    web_note_activity();
     // Snapshot the shared state so the JSON is internally consistent.
     bool portal_active, sta_connected;
     char ip[16];
@@ -310,38 +334,42 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(disp, "monthly", (cfg.display_flags & DISP_FLAG_MONTHLY) != 0);
     cJSON_AddBoolToObject(disp, "ds_breakdown", (cfg.display_flags & DISP_FLAG_DS_BREAK) != 0);
 
-    cJSON *arr = cJSON_AddArrayToObject(root, "accounts");
-    for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
-        cJSON *o = cJSON_CreateObject();
-        const account_t *acc = &cfg.accounts[i];
-        const char *type = (acc->type == ACC_TYPE_DEEPSEEK) ? "deepseek" : "opencode";
-        cJSON_AddStringToObject(o, "type", type);
-        cJSON_AddStringToObject(o, "name", acc->name);
-        add_key_hint(o, acc->api_key);
+    // The setup portal only needs WiFi/network fields; do not expose account
+    // names, key hints or usage data on the SoftAP page.
+    if (!portal_active) {
+        cJSON *arr = cJSON_AddArrayToObject(root, "accounts");
+        for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
+            cJSON *o = cJSON_CreateObject();
+            const account_t *acc = &cfg.accounts[i];
+            const char *type = (acc->type == ACC_TYPE_DEEPSEEK) ? "deepseek" : "opencode";
+            cJSON_AddStringToObject(o, "type", type);
+            cJSON_AddStringToObject(o, "name", acc->name);
+            add_key_hint(o, acc->api_key);
 
-        cJSON *st = cJSON_AddObjectToObject(o, "state");
-        if (!valid[i]) {
-            cJSON_AddNumberToObject(st, "err", -1);
-        } else {
-            const account_result_t *r = &results[i];
-            cJSON_AddNumberToObject(st, "err", r->err);
-            cJSON_AddNumberToObject(st, "http", r->http_status);
-            time_t now = time(NULL);
-            long age = (now >= 1700000000 && r->fetched_at > 0) ? (long)(now - r->fetched_at) : -1;
-            cJSON_AddNumberToObject(st, "age", age);
-            if (acc->type == ACC_TYPE_DEEPSEEK) {
-                cJSON_AddBoolToObject(st, "available", r->ds_available);
-                cJSON_AddStringToObject(st, "currency", r->ds_currency);
-                cJSON_AddNumberToObject(st, "total", r->ds_total);
-                cJSON_AddNumberToObject(st, "granted", r->ds_granted);
-                cJSON_AddNumberToObject(st, "topped_up", r->ds_topped);
+            cJSON *st = cJSON_AddObjectToObject(o, "state");
+            if (!valid[i]) {
+                cJSON_AddNumberToObject(st, "err", -1);
             } else {
-                add_meter_json(st, "rolling", &r->rolling);
-                add_meter_json(st, "weekly", &r->weekly);
-                add_meter_json(st, "monthly", &r->monthly);
+                const account_result_t *r = &results[i];
+                cJSON_AddNumberToObject(st, "err", r->err);
+                cJSON_AddNumberToObject(st, "http", r->http_status);
+                time_t now = time(NULL);
+                long age = (now >= 1700000000 && r->fetched_at > 0) ? (long)(now - r->fetched_at) : -1;
+                cJSON_AddNumberToObject(st, "age", age);
+                if (acc->type == ACC_TYPE_DEEPSEEK) {
+                    cJSON_AddBoolToObject(st, "available", r->ds_available);
+                    cJSON_AddStringToObject(st, "currency", r->ds_currency);
+                    cJSON_AddNumberToObject(st, "total", r->ds_total);
+                    cJSON_AddNumberToObject(st, "granted", r->ds_granted);
+                    cJSON_AddNumberToObject(st, "topped_up", r->ds_topped);
+                } else {
+                    add_meter_json(st, "rolling", &r->rolling);
+                    add_meter_json(st, "weekly", &r->weekly);
+                    add_meter_json(st, "monthly", &r->monthly);
+                }
             }
+            cJSON_AddItemToArray(arr, o);
         }
-        cJSON_AddItemToArray(arr, o);
     }
 
     char *json = cJSON_PrintUnformatted(root);
@@ -361,6 +389,7 @@ static esp_err_t status_handler(httpd_req_t *req)
 
 static esp_err_t scan_handler(httpd_req_t *req)
 {
+    web_note_activity();
     wifi_scan_config_t scan_cfg = {
         .show_hidden = false,
         .scan_type = WIFI_SCAN_TYPE_ACTIVE,
@@ -480,6 +509,18 @@ static bool s_state_portal(void)
     return s_state.portal_active;
 }
 
+// Validates that j is a finite integer number within [lo, hi] before casting.
+static bool json_int_in_range(const cJSON *j, int lo, int hi, int *out)
+{
+    if (!cJSON_IsNumber(j)) return false;
+    double d = j->valuedouble;
+    if (!isfinite(d) || d < (double)lo || d > (double)hi) return false;
+    int v = (int)d;
+    if ((double)v != d) return false;
+    *out = v;
+    return true;
+}
+
 static void sanitize_name(const char *in, char *out, size_t out_size, const char *fallback)
 {
     size_t o = 0;
@@ -497,15 +538,32 @@ static void sanitize_name(const char *in, char *out, size_t out_size, const char
 
 static esp_err_t save_handler(httpd_req_t *req)
 {
+    web_note_activity();
     char body[2048];
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        ESP_LOGW(TAG, "save body too large: %u bytes", (unsigned)req->content_len);
+        httpd_resp_set_status(req, "413 Payload Too Large");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
+    }
     size_t total = 0;
-    int remaining = req->content_len > (int)sizeof(body) - 1 ? (int)sizeof(body) - 1 : req->content_len;
-    if (remaining < 0) remaining = 0;
+    int remaining = (int)req->content_len;
+    int timeouts = 0;
     while (remaining > 0) {
-        int r = httpd_req_recv(req, body + total, remaining);
+        int r = httpd_req_recv(req, body + total, (size_t)remaining);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && timeouts++ < 2) continue;
         if (r <= 0) break;
-        total += r;
+        total += (size_t)r;
         remaining -= r;
+    }
+    if (remaining != 0) {
+        ESP_LOGW(TAG, "save body incomplete: %u/%u bytes", (unsigned)total,
+                 (unsigned)req->content_len);
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
     }
     body[total] = '\0';
 
@@ -518,13 +576,15 @@ static esp_err_t save_handler(httpd_req_t *req)
         // Provisioning portal: WiFi credentials only, then restart.
         char ssid[33] = "", pass[65] = "";
         form_get(body, "ssid", ssid, sizeof(ssid));
-        form_get(body, "pass", pass, sizeof(pass));
+        bool has_pass = form_get(body, "pass", pass, sizeof(pass));
 
         if (ssid[0]) {
             bool same_ssid = strcmp(ssid, cfg.ssid) == 0;
             strncpy(cfg.ssid, ssid, sizeof(cfg.ssid) - 1);
             cfg.ssid[sizeof(cfg.ssid) - 1] = '\0';
-            if (pass[0]) {
+            if (has_pass) {
+                // An explicitly submitted empty password means an open network,
+                // even when re-saving the same SSID.
                 strncpy(cfg.pass, pass, sizeof(cfg.pass) - 1);
                 cfg.pass[sizeof(cfg.pass) - 1] = '\0';
             } else if (!same_ssid) {
@@ -535,6 +595,11 @@ static esp_err_t save_handler(httpd_req_t *req)
     } else {
         // Device settings page (LAN): JSON with refresh/rotate/lang/accounts.
         cJSON *root = cJSON_Parse(body);
+        if (root && !cJSON_IsObject(root)) {
+            cJSON_Delete(root);
+            root = NULL;
+            ESP_LOGW(TAG, "save JSON root is not an object");
+        }
         if (root) {
             const cJSON *j;
             if ((j = cJSON_GetObjectItemCaseSensitive(root, "refresh")) && cJSON_IsNumber(j)) {
@@ -580,10 +645,13 @@ static esp_err_t save_handler(httpd_req_t *req)
                     { "dizzy", FACE_MASK_DIZZY }, { "sleepy", FACE_MASK_SLEEPY },
                     { "racing", FACE_MASK_RACING },
                 };
-                uint8_t mask = 0;
+                // Only fields present in the request override the current mask.
+                uint8_t mask = cfg.face_mask;
                 for (size_t k = 0; k < sizeof(kFaceMap) / sizeof(kFaceMap[0]); k++) {
                     const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jface, kFaceMap[k].key);
-                    if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+                    if (!cJSON_IsBool(jb)) continue;
+                    if (cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+                    else mask &= (uint8_t)~kFaceMap[k].bit;
                 }
                 if (mask & FACE_MASK_MOODS) {
                     cfg.face_mask = mask;
@@ -597,10 +665,14 @@ static esp_err_t save_handler(httpd_req_t *req)
                 const cJSON *ja = cJSON_GetObjectItemCaseSensitive(joled, "addr");
                 const cJSON *jsda = cJSON_GetObjectItemCaseSensitive(joled, "sda");
                 const cJSON *jscl = cJSON_GetObjectItemCaseSensitive(joled, "scl");
-                int addr = cJSON_IsNumber(ja) ? ja->valueint : cfg.oled_addr;
-                int sda = cJSON_IsNumber(jsda) ? jsda->valueint : cfg.oled_sda;
-                int scl = cJSON_IsNumber(jscl) ? jscl->valueint : cfg.oled_scl;
-                if (settings_valid_oled((uint8_t)addr, sda, scl)) {
+                int addr = cfg.oled_addr;
+                int sda = cfg.oled_sda;
+                int scl = cfg.oled_scl;
+                bool bad = false;
+                if (ja && !json_int_in_range(ja, OLED_ADDR_MIN, OLED_ADDR_MAX, &addr)) bad = true;
+                if (jsda && !json_int_in_range(jsda, -128, 127, &sda)) bad = true;
+                if (jscl && !json_int_in_range(jscl, -128, 127, &scl)) bad = true;
+                if (!bad && settings_valid_oled((uint8_t)addr, sda, scl)) {
                     cfg.oled_addr = (uint8_t)addr;
                     cfg.oled_sda = (int8_t)sda;
                     cfg.oled_scl = (int8_t)scl;
@@ -611,7 +683,8 @@ static esp_err_t save_handler(httpd_req_t *req)
 
             const cJSON *jdisp = cJSON_GetObjectItemCaseSensitive(root, "display");
             if (cJSON_IsObject(jdisp)) {
-                uint8_t flags = 0;
+                // Only fields present in the request override the current flags.
+                uint8_t flags = cfg.display_flags;
                 static const struct { const char *key; uint8_t bit; } kDispMap[] = {
                     { "overview", DISP_FLAG_OVERVIEW },
                     { "trend", DISP_FLAG_TREND },
@@ -622,7 +695,9 @@ static esp_err_t save_handler(httpd_req_t *req)
                 };
                 for (size_t k = 0; k < sizeof(kDispMap) / sizeof(kDispMap[0]); k++) {
                     const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jdisp, kDispMap[k].key);
-                    if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) flags |= kDispMap[k].bit;
+                    if (!cJSON_IsBool(jb)) continue;
+                    if (cJSON_IsTrue(jb)) flags |= kDispMap[k].bit;
+                    else flags &= (uint8_t)~kDispMap[k].bit;
                 }
                 // At least one OpenCode meter row must stay enabled.
                 if (!(flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
@@ -695,7 +770,6 @@ static esp_err_t save_handler(httpd_req_t *req)
                     } else if (cJSON_IsNumber(jo)) {
                         int idx = jo->valueint;
                         if (idx >= 0 && idx < old_count) {
-                            dst->type = old[idx].type;
                             strncpy(dst->api_key, old[idx].api_key, sizeof(dst->api_key) - 1);
                         }
                     }
@@ -705,7 +779,34 @@ static esp_err_t save_handler(httpd_req_t *req)
             }
             cJSON_Delete(root);
             ok = settings_set(&cfg);
-            if (ok) s_config_changed = true;
+            if (ok) {
+                taskENTER_CRITICAL(&s_cfg_mux);
+                s_config_changed = true;
+                taskEXIT_CRITICAL(&s_cfg_mux);
+            }
+        }
+    }
+
+    if (ok && portal) {
+        if (!s_restart_timer) {
+            const esp_timer_create_args_t targs = {
+                .callback = restart_timer_cb,
+                .name = "restart",
+            };
+            if (esp_timer_create(&targs, &s_restart_timer) != ESP_OK) {
+                ESP_LOGE(TAG, "failed to create restart timer");
+                s_restart_timer = NULL;
+                ok = false;
+            }
+        }
+        if (ok) {
+            esp_err_t terr = esp_timer_start_once(s_restart_timer, 1200000);  // 1.2 s
+            if (terr != ESP_OK && terr != ESP_ERR_INVALID_STATE) {
+                // INVALID_STATE means a restart is already scheduled (duplicate save).
+                ESP_LOGE(TAG, "failed to start restart timer: %s (config saved)",
+                         esp_err_to_name(terr));
+                ok = false;
+            }
         }
     }
 
@@ -716,17 +817,6 @@ static esp_err_t save_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_sendstr(req, resp);
-
-    if (ok && portal) {
-        const esp_timer_create_args_t targs = {
-            .callback = restart_timer_cb,
-            .name = "restart",
-        };
-        esp_timer_handle_t timer;
-        if (esp_timer_create(&targs, &timer) == ESP_OK) {
-            esp_timer_start_once(timer, 1200000);  // 1.2 s
-        }
-    }
     return ESP_OK;
 }
 
@@ -747,6 +837,7 @@ static bool query_wants_en(const char *query)
 
 static esp_err_t index_handler(httpd_req_t *req)
 {
+    web_note_activity();
     size_t qlen = httpd_req_get_url_query_len(req) + 1;
     char query[64] = "";
     if (qlen > 1 && qlen <= sizeof(query)) {
@@ -768,6 +859,7 @@ static esp_err_t index_handler(httpd_req_t *req)
 static esp_err_t not_found_handler(httpd_req_t *req, httpd_err_code_t err)
 {
     (void)err;
+    web_note_activity();
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", s_state_portal() ? "http://192.168.4.1/" : "/");
     httpd_resp_set_type(req, "text/plain");
@@ -809,5 +901,6 @@ void web_start(void)
     httpd_register_uri_handler(s_server, &uri_save);
     httpd_register_uri_handler(s_server, &uri_favicon);
     httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, not_found_handler);
+    web_note_activity();
     ESP_LOGI(TAG, "http server started on port %d", WEB_PORT);
 }

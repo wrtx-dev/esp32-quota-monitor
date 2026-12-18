@@ -8,11 +8,13 @@
 #include "esp_cpu.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "freertos/FreeRTOS.h"
 
 static const char *TAG = "touch";
+static portMUX_TYPE s_touch_mux = portMUX_INITIALIZER_UNLOCKED;
 
 // Number of consecutive scans to confirm a press/release (scan period is
-// ~10 ms in the main loop -> ~30 ms debounce).
+// ~20 ms in the main loop -> ~60 ms debounce).
 #define TOUCH_DEBOUNCE_SCANS 3
 
 // A finger must add at least this many CPU cycles to the charge time.
@@ -42,6 +44,9 @@ static touch_pad_t s_pads[2] = {
 
 static uint32_t measure_pad(gpio_num_t pin)
 {
+    // Release the pull-up before driving low so the output driver does not
+    // fight the internal pull-up (and the following charge starts from zero).
+    gpio_set_pull_mode(pin, GPIO_FLOATING);
     // Discharge the pad strongly through the output driver.
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
     gpio_set_level(pin, 0);
@@ -49,8 +54,12 @@ static uint32_t measure_pad(gpio_num_t pin)
 
     // Release the pin and charge it through the internal pull-up. The time
     // from enabling the pull-up until the input reads high grows with the
-    // pad's capacitance (a finger adds ~tens of pF).
+    // pad's capacitance (a finger adds ~tens of pF). The charge measurement
+    // runs with interrupts disabled (bounded by TOUCH_TIMEOUT_CYCLES ~125 us)
+    // so an ISR/preemption cannot inflate the cycle count.
     gpio_set_direction(pin, GPIO_MODE_INPUT);
+    uint32_t elapsed;
+    portENTER_CRITICAL(&s_touch_mux);
     uint32_t start = (uint32_t)esp_cpu_get_cycle_count();
     gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
     while (gpio_get_level(pin) == 0) {
@@ -58,8 +67,20 @@ static uint32_t measure_pad(gpio_num_t pin)
             break;
         }
     }
-    uint32_t elapsed = (uint32_t)(esp_cpu_get_cycle_count() - start);
+    elapsed = (uint32_t)(esp_cpu_get_cycle_count() - start);
+    portEXIT_CRITICAL(&s_touch_mux);
     return elapsed > TOUCH_TIMEOUT_CYCLES ? TOUCH_TIMEOUT_CYCLES : elapsed;
+}
+
+static void apply_baseline(touch_pad_t *p, uint32_t baseline)
+{
+    p->baseline = baseline;
+    // Keep the delta threshold proportional to the baseline so a baseline
+    // snap (e.g. after a finger removed from a pad during boot calibration)
+    // cannot leave a stale, overly high threshold.
+    uint32_t threshold = baseline / 2;
+    if (threshold < TOUCH_MIN_DELTA_CYCLES) threshold = TOUCH_MIN_DELTA_CYCLES;
+    p->threshold = threshold;
 }
 
 void touch_init(void)
@@ -76,10 +97,7 @@ void touch_init(void)
             if (d < min) min = d;
             esp_rom_delay_us(150);
         }
-        p->baseline = min;
-        uint32_t threshold = min / 2;
-        if (threshold < TOUCH_MIN_DELTA_CYCLES) threshold = TOUCH_MIN_DELTA_CYCLES;
-        p->threshold = threshold;
+        apply_baseline(p, min);
         p->count = 0;
         p->held = false;
         ESP_LOGI(TAG, "GPIO%d baseline=%lu cycles (~%lu us), delta threshold=%lu cycles",
@@ -100,9 +118,9 @@ uint8_t touch_scan(void)
         // and humidity drift; touching only raises the measured time.
         if (!raw && p->count == 0) {
             if (d < p->baseline) {
-                p->baseline = d;
-            } else {
-                p->baseline += (d - p->baseline) >> 6;
+                apply_baseline(p, d);
+            } else if (d > p->baseline) {
+                apply_baseline(p, p->baseline + ((d - p->baseline) >> 6));
             }
         }
 

@@ -49,6 +49,17 @@ static int utf8_char_len(unsigned char c)
     return 1;
 }
 
+// Returns the UTF-8 sequence length only when all continuation bytes are
+// present and valid; malformed or truncated sequences are treated as 1 byte.
+static int utf8_seq_len(const unsigned char *p)
+{
+    int l = utf8_char_len(*p);
+    for (int i = 1; i < l; i++) {
+        if (p[i] == '\0' || (p[i] & 0xC0) != 0x80) return 1;
+    }
+    return l;
+}
+
 // Draws a mixed line: ASCII bytes use the 12px font (baseline aligned), CJK
 // code points use 16x16 glyphs. Centred horizontally, box top at y (16px tall).
 // Falls back to the 8px ASCII font when the line would not fit in 128px.
@@ -58,7 +69,7 @@ static void draw_mixed_centered(int y, const char *s)
     int w12 = 0, w8 = 0;
     for (const unsigned char *p = (const unsigned char *)s; *p;) {
         if (*p < 0x80) { w12 += 12; w8 += 8; p++; }
-        else { int l = utf8_char_len(*p); w12 += 16; w8 += 16; p += l; }
+        else { int l = utf8_seq_len(p); w12 += 16; w8 += 16; p += l; }
     }
     bool small = (w12 > OLED_WIDTH - 2);
     int w = small ? w8 : w12;
@@ -77,9 +88,9 @@ static void draw_mixed_centered(int y, const char *s)
             }
             p++;
         } else {
-            int l = utf8_char_len(*p);
+            int l = utf8_seq_len(p);
             char t[5] = { 0 };
-            for (int i = 0; i < l && p[i]; i++) t[i] = (char)p[i];
+            for (int i = 0; i < l; i++) t[i] = (char)p[i];
             display_text_cjk(x, y, t);
             x += 16;
             p += l;
@@ -142,15 +153,19 @@ static void short_err(const account_result_t *r, char *out, size_t n)
     }
 }
 
-static void format_duration_secs(long d, char *out, size_t n)
+static void format_duration_secs(int64_t d, char *out, size_t n)
 {
     if (d < 0) d = 0;
+    if (d >= 1000LL * 86400) {
+        snprintf(out, n, ">999d");
+        return;
+    }
     if (d >= 86400) {
-        snprintf(out, n, "%ldd%ldh", d / 86400, (d % 86400) / 3600);
+        snprintf(out, n, "%lldd%lldh", (long long)(d / 86400), (long long)((d % 86400) / 3600));
     } else if (d >= 3600) {
-        snprintf(out, n, "%ldh%ldm", d / 3600, (d % 3600) / 60);
+        snprintf(out, n, "%lldh%lldm", (long long)(d / 3600), (long long)((d % 3600) / 60));
     } else {
-        snprintf(out, n, "%ldm%lds", d / 60, d % 60);
+        snprintf(out, n, "%lldm%llds", (long long)(d / 60), (long long)(d % 60));
     }
 }
 
@@ -161,7 +176,7 @@ static void format_duration(time_t resets_at, char *out, size_t n)
         snprintf(out, n, "--");
         return;
     }
-    long d = (long)(resets_at - now);
+    int64_t d = (int64_t)(resets_at - now);
     format_duration_secs(d, out, n);
 }
 
@@ -189,6 +204,10 @@ static void draw_page_header(const char *title, uint8_t page_no, uint8_t page_to
     snprintf(buf, sizeof(buf), "%s", title && title[0] ? title : "");
     for (char *p = buf; *p; p++) {
         if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+        // Header ink must stay in rows 0..6; remap glyphs with row-7 ink.
+        else if (*p == '_') *p = '-';
+        else if (*p == ',') *p = '.';
+        else if (*p == ';') *p = ':';
     }
     int len = (int)strlen(buf);
     int avail = OLED_WIDTH - reserved;
@@ -207,7 +226,10 @@ static void draw_title(uint8_t lang, const char *zh, const char *en, int y, cons
         display_text_ascii_12_centered(y + 2, en);
     }
     if (sub && sub[0]) {
-        display_text_ascii_centered(48, sub, 1);
+        // Keep the subtitle (e.g. SSID, max 32 bytes) within the 128px width.
+        char subbuf[16];
+        snprintf(subbuf, sizeof(subbuf), "%.15s", sub);
+        display_text_ascii_centered(48, subbuf, 1);
     }
 }
 
@@ -427,14 +449,31 @@ void ui_usage_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
 
 static void draw_ds_row(uint8_t lang, int y, const char *zh, const char *en, double value)
 {
+    int label_end;
     if (lang == LANG_ZH) {
         display_text_cjk(2, y, zh);
+        label_end = 2 + display_text_cjk_width(zh);
     } else {
         display_text_ascii(2, y + 4, en, 1);
+        label_end = 2 + display_ascii_width(en, 1);
     }
-    char buf[24];
+    char buf[32];
     snprintf(buf, sizeof(buf), "%.2f", value);
-    display_text_ascii_12_right(OLED_WIDTH - 1, y + 4, buf);
+    int x_right = OLED_WIDTH - 1;
+    int avail = x_right - label_end;  // px usable between label and right edge
+    if (avail < 1) avail = 1;
+    if (display_text_ascii_12_width(buf) <= avail) {
+        display_text_ascii_12_right(x_right, y + 4, buf);
+    } else {
+        // Fall back to the 8px font; truncate leading digits if still too wide.
+        int max_chars = avail / 8;
+        if (max_chars < 1) max_chars = 1;
+        if ((int)strlen(buf) > max_chars) {
+            buf[max_chars] = '\0';
+            if (max_chars > 1) buf[max_chars - 1] = '~';
+        }
+        display_text_ascii_right(x_right, y + 4, buf, 1);
+    }
 }
 
 void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t page_total,
@@ -451,7 +490,9 @@ void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_
     } else {
         char amt[24];
         snprintf(amt, sizeof(amt), "%.2f", u->ds_total);
-        const char *cur = u->ds_currency[0] ? u->ds_currency : "CNY";
+        char curbuf[sizeof(u->ds_currency)];
+        snprintf(curbuf, sizeof(curbuf), "%s", u->ds_currency[0] ? u->ds_currency : "CNY");
+        const char *cur = curbuf;
         int gap = 5;
         int cur_w = display_ascii_width(cur, 1);
         int scale = 2;
@@ -459,6 +500,24 @@ void ui_deepseek_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_
         if (amt_w + gap + cur_w > OLED_WIDTH - 2) {
             scale = 1;
             amt_w = display_ascii_width(amt, scale);
+            // Still too wide at 8px: truncate amount and/or currency to fit 126px.
+            int max_amt_w = OLED_WIDTH - 2 - gap - 8;
+            if (amt_w > max_amt_w) {
+                int maxc = max_amt_w / 8;
+                if (maxc < 1) maxc = 1;
+                if ((int)strlen(amt) > maxc) {
+                    amt[maxc] = '\0';
+                    if (maxc > 1) amt[maxc - 1] = '~';
+                }
+                amt_w = display_ascii_width(amt, scale);
+            }
+            int maxc = (OLED_WIDTH - 2 - amt_w - gap) / 8;
+            if (maxc < 1) maxc = 1;
+            if ((int)strlen(curbuf) > maxc) {
+                curbuf[maxc] = '\0';
+                if (maxc > 1) curbuf[maxc - 1] = '~';
+            }
+            cur_w = display_ascii_width(curbuf, 1);
         }
         int total_w = amt_w + gap + cur_w;
         int x0 = (OLED_WIDTH - total_w) / 2;
@@ -500,8 +559,8 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
     if (n > HIST_LEN) n = HIST_LEN;
 
     char val[24] = "--";
-    char pred_zh[32] = "";
-    char pred_en[32] = "";
+    char pred_zh[40] = "";
+    char pred_en[40] = "";
     bool pred_mixed = false;  // true: pred_zh drawn with mixed 12/16px font
 
     if (u->err != USAGE_OK) {
@@ -521,12 +580,13 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
             if (n >= 2) {
                 hist_sample_t a = hist_at(hist, 0);
                 hist_sample_t b = hist_at(hist, n - 1);
-                long span = (long)b.ts - (long)a.ts;
+                int64_t span = (int64_t)b.ts - (int64_t)a.ts;
                 if (a.ts >= 1700000000 && span >= TREND_MIN_SPAN_SEC) {
                     int64_t drop = (int64_t)a.value - (int64_t)b.value;
                     if (drop > 0 && b.value >= 0) {
-                        long secs = (long)((int64_t)b.value * span / drop);
-                        char dur[16];
+                        int64_t secs = (int64_t)b.value * span / drop;
+                        if (secs < 0) secs = 0;
+                        char dur[24];
                         format_duration_secs(secs, dur, sizeof(dur));
                         snprintf(pred_zh, sizeof(pred_zh), "%s后耗尽", dur);
                         snprintf(pred_en, sizeof(pred_en), "EMPTY IN %s", dur);
@@ -553,13 +613,13 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
             if (n >= 2) {
                 hist_sample_t a = hist_at(hist, 0);
                 hist_sample_t b = hist_at(hist, n - 1);
-                long span = (long)b.ts - (long)a.ts;
+                int64_t span = (int64_t)b.ts - (int64_t)a.ts;
                 int64_t delta = (int64_t)b.value - (int64_t)a.value;
                 if (a.ts >= 1700000000 && span >= TREND_MIN_SPAN_SEC && b.value >= 0) {
                     if (delta > 0) {
                         int64_t remaining = (int64_t)10000 - b.value;
                         if (remaining < 0) remaining = 0;
-                        long secs = (long)(remaining * span / delta);
+                        int64_t secs = remaining * span / delta;
                         // Reset time of the window that currently has the highest usage.
                         time_t reset_at = u->rolling.resets_at;
                         int best = u->rolling.percent;
@@ -567,9 +627,9 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
                         if (u->monthly.percent >= best) { reset_at = u->monthly.resets_at; }
                         time_t now = time(NULL);
                         if (reset_at > now) {
-                            long until_reset = (long)(reset_at - now);
+                            int64_t until_reset = (int64_t)(reset_at - now);
                             if (secs < until_reset) {
-                                char dur[16];
+                                char dur[24];
                                 format_duration_secs(secs, dur, sizeof(dur));
                                 snprintf(pred_zh, sizeof(pred_zh), "%s后耗尽", dur);
                                 snprintf(pred_en, sizeof(pred_en), "FULL IN %s", dur);
@@ -591,7 +651,7 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
 
     // Draw sparkline when we have data and the fetch is healthy.
     if (u->err == USAGE_OK && n > 0) {
-        int32_t lo = 0, hi = 10000;
+        int64_t lo = 0, hi = 10000;
         if (type == ACC_TYPE_DEEPSEEK) {
             int32_t vmin = hist_at(hist, 0).value;
             int32_t vmax = vmin;
@@ -600,21 +660,22 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
                 if (v < vmin) vmin = v;
                 if (v > vmax) vmax = v;
             }
-            int32_t span = vmax - vmin;
-            int32_t pad = span > 0 ? span / 10 : (vmax / 20 > 0 ? vmax / 20 : 100);
-            lo = vmin - pad;
+            int64_t span = (int64_t)vmax - (int64_t)vmin;
+            int64_t pad = span > 0 ? span / 10
+                                   : ((int64_t)vmax / 20 > 0 ? (int64_t)vmax / 20 : 100);
+            lo = (int64_t)vmin - pad;
             if (lo < 0) lo = 0;
-            hi = vmax + pad;
+            hi = (int64_t)vmax + pad;
             if (hi <= lo) hi = lo + 1;
         }
 
         int px = 0, py = 0;
         for (int i = 0; i < n; i++) {
-            int32_t v = hist_at(hist, i).value;
+            int64_t v = hist_at(hist, i).value;
             if (v < lo) v = lo;
             if (v > hi) v = hi;
             int x = x0 + i * (x1 - x0) / (HIST_LEN - 1);
-            int y = y1 - (int)(((int64_t)(v - lo) * (y1 - y0)) / (hi - lo));
+            int y = y1 - (int)(((v - lo) * (y1 - y0)) / (hi - lo));
             if (y < y0) y = y0;
             if (y > y1) y = y1;
             if (i > 0) draw_line(px, py, x, y);
@@ -640,7 +701,7 @@ void ui_trend_screen(uint8_t lang, const char *title, uint8_t page_no, uint8_t p
     } else {
         if (pred_en[0]) {
             char line[17];
-            snprintf(line, sizeof(line), "%.15s", pred_en);
+            snprintf(line, sizeof(line), "%.16s", pred_en);
             display_text_ascii_centered(52, line, 1);
         } else {
             display_text_ascii_centered(52, "--", 1);

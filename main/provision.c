@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "cJSON.h"
@@ -22,7 +23,9 @@ static const char *TAG = "provision";
 #define PROV_VERSION 1
 #define PROV_HEADER_SIZE 16
 #define PROV_SUBTYPE 0x40
-#define PROV_MAX_PAYLOAD 7000
+// Provision partition is 8 KB in partitions.csv; the payload plus the 16-byte
+// header must fit, so accept the full 8176-byte payload the web flasher allows.
+#define PROV_MAX_PAYLOAD (0x2000 - PROV_HEADER_SIZE)
 
 static uint32_t crc32_calc(const uint8_t *data, size_t len)
 {
@@ -61,6 +64,18 @@ static bool get_number(const cJSON *obj, const char *key, double *out)
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(obj, key);
     if (!cJSON_IsNumber(j)) return false;
     *out = j->valuedouble;
+    return true;
+}
+
+// Validates that j is a finite integer number within [lo, hi] before casting.
+static bool json_int_in_range(const cJSON *j, int lo, int hi, int *out)
+{
+    if (!cJSON_IsNumber(j)) return false;
+    double d = j->valuedouble;
+    if (!isfinite(d) || d < (double)lo || d > (double)hi) return false;
+    int v = (int)d;
+    if ((double)v != d) return false;
+    *out = v;
     return true;
 }
 
@@ -154,10 +169,13 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
             { "dizzy", FACE_MASK_DIZZY }, { "sleepy", FACE_MASK_SLEEPY },
             { "racing", FACE_MASK_RACING },
         };
-        uint8_t mask = 0;
+        // Partial face objects only override the keys that are present.
+        uint8_t mask = cfg->face_mask;
         for (size_t k = 0; k < sizeof(kFaceMap) / sizeof(kFaceMap[0]); k++) {
             const cJSON *jb = cJSON_GetObjectItemCaseSensitive(j, kFaceMap[k].key);
-            if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+            if (!cJSON_IsBool(jb)) continue;
+            if (cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+            else mask &= (uint8_t)~kFaceMap[k].bit;
         }
         if (mask & FACE_MASK_MOODS) {
             cfg->face_mask = mask;
@@ -167,11 +185,17 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
     }
 
     if ((j = cJSON_GetObjectItemCaseSensitive(root, "oled")) && cJSON_IsObject(j)) {
-        double a, sda, scl;
-        int na = get_number(j, "addr", &a) ? (int)a : cfg->oled_addr;
-        int ns = get_number(j, "sda", &sda) ? (int)sda : cfg->oled_sda;
-        int nc = get_number(j, "scl", &scl) ? (int)scl : cfg->oled_scl;
-        if (settings_valid_oled((uint8_t)na, ns, nc)) {
+        const cJSON *ja = cJSON_GetObjectItemCaseSensitive(j, "addr");
+        const cJSON *js = cJSON_GetObjectItemCaseSensitive(j, "sda");
+        const cJSON *jc = cJSON_GetObjectItemCaseSensitive(j, "scl");
+        int na = cfg->oled_addr;
+        int ns = cfg->oled_sda;
+        int nc = cfg->oled_scl;
+        bool bad = false;
+        if (ja && !json_int_in_range(ja, OLED_ADDR_MIN, OLED_ADDR_MAX, &na)) bad = true;
+        if (js && !json_int_in_range(js, -128, 127, &ns)) bad = true;
+        if (jc && !json_int_in_range(jc, -128, 127, &nc)) bad = true;
+        if (!bad && settings_valid_oled((uint8_t)na, ns, nc)) {
             cfg->oled_addr = (uint8_t)na;
             cfg->oled_sda = (int8_t)ns;
             cfg->oled_scl = (int8_t)nc;
@@ -181,7 +205,8 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
     }
 
     if ((j = cJSON_GetObjectItemCaseSensitive(root, "display")) && cJSON_IsObject(j)) {
-        uint8_t flags = 0;
+        // Partial display objects only override the keys that are present.
+        uint8_t flags = cfg->display_flags;
         static const struct { const char *key; uint8_t bit; } kMap[] = {
             { "overview", DISP_FLAG_OVERVIEW }, { "trend", DISP_FLAG_TREND },
             { "rolling", DISP_FLAG_ROLLING }, { "weekly", DISP_FLAG_WEEKLY },
@@ -189,7 +214,9 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
         };
         for (size_t k = 0; k < sizeof(kMap) / sizeof(kMap[0]); k++) {
             const cJSON *jb = cJSON_GetObjectItemCaseSensitive(j, kMap[k].key);
-            if (cJSON_IsBool(jb) && cJSON_IsTrue(jb)) flags |= kMap[k].bit;
+            if (!cJSON_IsBool(jb)) continue;
+            if (cJSON_IsTrue(jb)) flags |= kMap[k].bit;
+            else flags &= (uint8_t)~kMap[k].bit;
         }
         if (!(flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
             flags |= DISP_FLAG_ROLLING;
@@ -278,8 +305,10 @@ bool provision_import_and_clear(void)
         return false;
     }
     bool ok = false;
+    bool keep_partition = false;  // keep on NVS save failure so import can retry
     if (esp_partition_read(part, PROV_HEADER_SIZE, buf, len) != ESP_OK) {
-        ESP_LOGW(TAG, "failed to read provision payload");
+        ESP_LOGW(TAG, "failed to read provision payload, keeping partition for retry");
+        keep_partition = true;
     } else {
         buf[len] = '\0';
         if (crc32_calc((const uint8_t *)buf, len) != crc) {
@@ -297,7 +326,8 @@ bool provision_import_and_clear(void)
                         ESP_LOGI(TAG, "provisioned settings imported: wifi=%s accounts=%u lang=%u",
                                  cfg.ssid[0] ? "yes" : "no", cfg.account_count, cfg.lang);
                     } else {
-                        ESP_LOGE(TAG, "failed to save provisioned settings to NVS");
+                        ESP_LOGE(TAG, "failed to save provisioned settings to NVS, keeping partition for retry");
+                        keep_partition = true;
                     }
                 } else {
                     ESP_LOGW(TAG, "provision payload has unexpected structure");
@@ -308,8 +338,13 @@ bool provision_import_and_clear(void)
     }
     free(buf);
 
-    // Always clear the raw partition after processing so credentials do not
-    // remain in flash outside NVS.
-    erase_partition(part);
+    // Clear the raw partition after processing so credentials do not remain in
+    // flash outside NVS — except when NVS saving failed, so the import can be
+    // retried on the next boot instead of losing the only copy.
+    if (keep_partition) {
+        ESP_LOGW(TAG, "provision partition retained for retry");
+    } else {
+        erase_partition(part);
+    }
     return ok;
 }

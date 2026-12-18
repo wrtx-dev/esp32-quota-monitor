@@ -98,8 +98,8 @@ This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)
       - `sleepy` (offline): closed arcs, floating `z`s;
     - **Rotate clock & face** (default): alternates between clock and face every "OLED rotation interval" with the
       slide animation;
-  - after the "screen off" timeout (default 0 = never, up to 3600 s) the panel is turned off via SSD1306 `0xAE`
-    and drawing stops (data keeps refreshing in the background);
+  - after the "screen off" timeout (default 0 = never, up to 3600 s) the panel is turned off via SSD1306 `0xAE` plus charge-pump off (`0x8D 0x10`)
+    (wake restores `0x8D 0x14` + `0xAF`) and drawing stops (data keeps refreshing in the background);
   - any BOOT press or saving the web config wakes the screen and resets the idle timer (the wake press does not
     switch pages or standby items);
   - screen contrast is adjustable on the web page (slider 20–255, default 207, applied immediately).
@@ -165,7 +165,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 Output: `build/esp32-quota-monitor.bin` (~1.07 MB; app partition is 1500 KB, ~30% free); `idf.py merge-bin` produces `build/merged-binary.bin` (~1.13 MB) for web flashing.
 
 Key `sdkconfig.defaults` options: 4MB flash, USB-Serial-JTAG console, 12 KB main task stack,
-full certificate bundle (HTTPS), 3 SNTP servers, size optimization; network fetching runs in a dedicated
+full certificate bundle (HTTPS), SNTP (2 servers: primary/backup), size optimization; network fetching runs in a dedicated
 12 KB fetch task (TLS handshake happens there) so the OLED, BOOT button and LED stay responsive.
 
 ## Usage
@@ -190,7 +190,7 @@ full certificate bundle (HTTPS), 3 SNTP servers, size optimization; network fetc
 
 ## Configuration reference
 
-All settings are stored in the device NVS (plain text — do not use on shared devices). Apart from WiFi, everything can be changed both on the device LAN web page and — for a fresh flash — through the web flasher's “Provision settings while flashing” form (`provision` partition, imported into NVS on first boot and erased afterwards; empty/unchecked fields use defaults or keep current settings). The setup hotspot page only configures WiFi.
+All settings are stored in the device NVS (plain text — do not use on shared devices). Apart from WiFi, everything can be changed both on the device LAN web page and — for a fresh flash — through the web flasher's “Provision settings while flashing” form (`provision` partition, imported into NVS on first boot and erased on success; if the NVS save fails the partition is kept for a retry on the next boot; empty/unchecked fields use defaults or keep current settings). The setup hotspot page only configures WiFi.
 
 | Setting | Default / range | LAN web page | Flash-time provisioning |
 | --- | --- | --- | --- |
@@ -200,7 +200,7 @@ All settings are stored in the device NVS (plain text — do not use on shared d
 | Data refresh interval | 60 s (15–3600) | ✅ | ✅ |
 | OLED rotation interval | 10 s (5–120) | ✅ | ✅ |
 | OLED I2C address | `0x3C` (`0x08–0x77`) | ✅ (auto restart) | ✅ |
-| OLED SDA / SCL pins | GPIO4 / GPIO5 (GPIO0–10 or GPIO20–21, SDA≠SCL; VCC=3V3, GND=GND fixed) | ✅ (auto restart) | ✅ |
+| OLED SDA / SCL pins | GPIO4 / GPIO5 (GPIO2–8 or GPIO20–21; GPIO0/1/9/10 reserved for touch/BOOT/LED; SDA≠SCL; VCC=3V3, GND=GND fixed) | ✅ (auto restart) | ✅ |
 | Screen contrast | 207 (20–255) | ✅ | ✅ |
 | Standby after (idle) | 30 s (0 = disable, max 3600) | ✅ | ✅ |
 | Standby display | rotate clock & face (`clock` / `face` / `both`) | ✅ | ✅ |
@@ -211,7 +211,7 @@ All settings are stored in the device NVS (plain text — do not use on shared d
 | Onboard LED mode | status indicator (off / steady red / steady green / multi-colour blink) | ✅ | ✅ |
 | Onboard LED brightness | 50% (5–100, applies to solid/rainbow) | ✅ | ✅ |
 
-Notes: LAN page changes apply immediately (OLED address/pin changes reboot the device). Flash-time settings are written to the `provision` partition, imported into NVS on first boot and the partition is erased. A legacy single API key is migrated into the first OpenCode account automatically.
+Notes: LAN page changes apply immediately (OLED address/pin changes reboot the device). Flash-time settings are written to the `provision` partition, imported into NVS on first boot and the partition is erased (kept only when the NVS save fails, so the import retries on the next boot). A legacy single API key is migrated into the first OpenCode account automatically.
 
 ## Project layout
 
@@ -229,7 +229,7 @@ main/
   usage.c/.h        shared HTTPS GET + cJSON: OpenCode Go usage, DeepSeek balance (called by the fetch task)
   ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
                     trend page (sparkline + prediction), standby clock, error page, message pages, setup page
-  face.c/.h         procedural standby mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
+  face.c/.h         procedural standby mascot face renderer (7 expressions incl. racing + random variations, 128×64 1bpp, no third-party lib)
   touch.c/.h        software RC capacitive touch pad sensing (GPIO0/GPIO1, PCB2 TP1/TP2)
   provision.c/.h    flash-time config import: reads the `provision` partition (magic `OCPV` + JSON + CRC32),
                     stores it in NVS and erases the partition
@@ -289,7 +289,7 @@ is kept (the page never receives plaintext keys). When `old` is `null`, `key` is
 ignored. Up to 6 accounts; names keep printable ASCII characters only.
 `led.mode` is one of `status` / `off` / `red` / `green` / `rainbow`; `brightness` is 5–100.
 `oled`: `addr` is the 7-bit I2C address (0x08–0x77, default 60 = 0x3C), `sda`/`scl` are GPIO pins
-(GPIO0–10 or GPIO20–21, defaults 4/5, SDA≠SCL; invalid values are ignored).
+(GPIO2–8 or GPIO20–21, defaults 4/5, SDA≠SCL; GPIO0/1/9/10 are reserved; invalid values are ignored).
 `face`: seven booleans (`idle/happy/worried/stressed/dizzy/sleepy/racing`), at least one required; `racing` is
 both a standalone rotating expression and an occasional easter egg inside the happy mood.
 `screen`: `contrast` 20–255, `clock` is the standby timeout in seconds (0–3600, 0 disables standby), `standby` is

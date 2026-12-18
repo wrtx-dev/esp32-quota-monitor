@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include "driver/i2c_master.h"
+#include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -18,6 +19,8 @@ static uint8_t s_alt[OLED_HEIGHT / 8][OLED_WIDTH];  // off-screen frame for tran
 static uint8_t s_old[OLED_HEIGHT / 8][OLED_WIDTH];  // snapshot of the previous frame
 static bool s_use_alt;                              // drawing into s_alt (off-screen)
 static bool s_panel_on = true;                       // false while display is powered down
+static int64_t s_power_retry_at_us;                  // retry throttle after I2C failure
+static bool s_power_unsynced;                       // last power write failed
 
 static const uint8_t s_init_cmds[] = {
     0xAE,             // display off
@@ -26,7 +29,7 @@ static const uint8_t s_init_cmds[] = {
     0xD3, 0x00,       // display offset
     0x40,             // start line 0
     0x8D, 0x14,       // charge pump on
-    0x20, 0x00,       // memory mode horizontal
+    0x20, 0x02,       // memory mode page addressing (matches 0xB0/0x00/0x10 below)
     0xA1,             // segment remap
     0xC8,             // COM scan direction
     0xDA, 0x12,       // COM pins
@@ -48,8 +51,42 @@ static esp_err_t write_cmds(const uint8_t *cmds, size_t len)
     return i2c_master_transmit(s_dev, buf, len + 1, 100);
 }
 
+static esp_err_t display_bus_cleanup(void)
+{
+    if (s_dev) {
+        esp_err_t err = i2c_master_bus_rm_device(s_dev);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "remove i2c device failed: %s", esp_err_to_name(err));
+            return err;
+        }
+        s_dev = NULL;
+    }
+    if (s_bus) {
+        esp_err_t err = i2c_del_master_bus(s_bus);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "delete i2c bus failed: %s", esp_err_to_name(err));
+            return err;
+        }
+        s_bus = NULL;
+    }
+    return ESP_OK;
+}
+
 esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
 {
+    s_ready = false;
+    if (s_dev || s_bus) {
+        esp_err_t cerr = display_bus_cleanup();
+        if (cerr != ESP_OK) {
+            ESP_LOGE(TAG, "previous i2c cleanup failed: %s", esp_err_to_name(cerr));
+            return cerr;
+        }
+    }
+    s_use_alt = false;
+    s_panel_on = true;
+    s_power_unsynced = false;
+    s_power_retry_at_us = 0;
+
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = I2C_NUM_0,
         .sda_io_num = sda_pin,
@@ -61,6 +98,7 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
     esp_err_t err = i2c_new_master_bus(&bus_cfg, &s_bus);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "i2c bus init failed: %s", esp_err_to_name(err));
+        s_bus = NULL;
         return err;
     }
 
@@ -72,12 +110,15 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
     err = i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "i2c add device failed: %s", esp_err_to_name(err));
+        s_dev = NULL;
+        display_bus_cleanup();
         return err;
     }
 
     // Probe the panel before talking to it; a missing OLED should not abort boot.
     if (i2c_master_probe(s_bus, addr, 100) != ESP_OK) {
         ESP_LOGE(TAG, "SSD1306 not found at 0x%02X (SDA=%d SCL=%d)", addr, sda_pin, scl_pin);
+        display_bus_cleanup();
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -85,12 +126,13 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
     err = write_cmds(s_init_cmds, sizeof(s_init_cmds));
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "SSD1306 init failed: %s", esp_err_to_name(err));
+        display_bus_cleanup();
         return err;
     }
 
+    s_ready = true;
     display_clear();
     display_flush();
-    s_ready = true;
     return ESP_OK;
 }
 
@@ -103,10 +145,32 @@ void display_clear(void)
 void display_set_power(bool on)
 {
     if (!s_ready) return;
-    if (s_panel_on == on) return;
+    if (s_panel_on == on && !s_power_unsynced) return;
+    if (esp_timer_get_time() < s_power_retry_at_us) return;
+    esp_err_t err;
+    if (on) {
+        // Charge pump on, then display on.
+        uint8_t cmds[] = { 0x8D, 0x14, 0xAF };
+        err = write_cmds(cmds, sizeof(cmds));
+    } else {
+        // Display off, then charge pump off so the panel draws minimum current.
+        uint8_t cmds[] = { 0xAE, 0x8D, 0x10 };
+        err = write_cmds(cmds, sizeof(cmds));
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "OLED power-%s failed: %s", on ? "on" : "off", esp_err_to_name(err));
+        s_power_unsynced = true;
+        s_power_retry_at_us = esp_timer_get_time() + 1000000;
+        return;
+    }
+    s_power_retry_at_us = 0;
+    s_power_unsynced = false;
     s_panel_on = on;
-    uint8_t cmd = on ? 0xAF : 0xAE;
-    write_cmds(&cmd, 1);
+}
+
+bool display_is_powered(void)
+{
+    return s_ready && s_panel_on;
 }
 
 void display_set_contrast(uint8_t contrast)
@@ -120,15 +184,31 @@ void display_set_contrast(uint8_t contrast)
 static void flush_main(void)
 {
     if (!s_ready || !s_panel_on) return;
+    static bool s_i2c_warned;
     for (int page = 0; page < OLED_HEIGHT / 8; page++) {
         uint8_t cmd[4] = { 0x00, (uint8_t)(0xB0 | page), 0x00, 0x10 };
-        i2c_master_transmit(s_dev, cmd, sizeof(cmd), 100);
+        esp_err_t err = i2c_master_transmit(s_dev, cmd, sizeof(cmd), 100);
+        if (err != ESP_OK) {
+            if (!s_i2c_warned) {
+                s_i2c_warned = true;
+                ESP_LOGW(TAG, "OLED command write failed: %s", esp_err_to_name(err));
+            }
+            return;
+        }
 
         uint8_t buf[OLED_WIDTH + 1];
         buf[0] = 0x40;  // data
         memcpy(&buf[1], s_fb[page], OLED_WIDTH);
-        i2c_master_transmit(s_dev, buf, sizeof(buf), 100);
+        err = i2c_master_transmit(s_dev, buf, sizeof(buf), 100);
+        if (err != ESP_OK) {
+            if (!s_i2c_warned) {
+                s_i2c_warned = true;
+                ESP_LOGW(TAG, "OLED data write failed: %s", esp_err_to_name(err));
+            }
+            return;
+        }
     }
+    s_i2c_warned = false;
 }
 
 void display_flush(void)
@@ -311,7 +391,7 @@ static uint32_t utf8_next(const char **p)
     return cp;
 }
 
-static int cjk_text_width(const char *utf8)
+int display_text_cjk_width(const char *utf8)
 {
     int w = 0;
     const char *p = utf8;
@@ -350,7 +430,7 @@ int display_text_cjk(int x, int y, const char *utf8)
 
 int display_text_cjk_centered(int y, const char *utf8)
 {
-    int w = cjk_text_width(utf8);
+    int w = display_text_cjk_width(utf8);
     int x = (OLED_WIDTH - w) / 2;
     display_text_cjk(x, y, utf8);
     return w;

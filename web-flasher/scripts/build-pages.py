@@ -421,10 +421,10 @@ ZH_HOME = dict(
           <h3>OLED 屏幕（可选 · 留空使用默认：地址 0x3C、SDA=GPIO4、SCL=GPIO5）</h3>
           <div class="cfg-grid">
             <div><label for="cfgOledAddr">I2C 地址</label><input type="text" id="cfgOledAddr" maxlength="6" placeholder="0x3C" autocomplete="off"></div>
-            <div><label for="cfgOledSda">SDA 引脚（GPIO）</label><input type="number" id="cfgOledSda" min="0" max="21" step="1" placeholder="4"></div>
-            <div><label for="cfgOledScl">SCL 引脚（GPIO）</label><input type="number" id="cfgOledScl" min="0" max="21" step="1" placeholder="5"></div>
+            <div><label for="cfgOledSda">SDA 引脚（GPIO）</label><input type="number" id="cfgOledSda" min="2" max="21" step="1" placeholder="4"></div>
+            <div><label for="cfgOledScl">SCL 引脚（GPIO）</label><input type="number" id="cfgOledScl" min="2" max="21" step="1" placeholder="5"></div>
           </div>
-          <p class="hint">VCC 接 3V3、GND 接 GND，无需配置。可用引脚 GPIO0–10、GPIO20–21（避免使用 BOOT=GPIO9、板载 LED=GPIO10；PCB2 触摸焊盘占用 GPIO0/GPIO1，使用触摸面板时请勿把 I2C 改到这两个引脚）；地址范围 0x08–0x77。</p>
+          <p class="hint">VCC 接 3V3、GND 接 GND，无需配置。可用引脚 GPIO2–8、GPIO20–21（GPIO0/GPIO1 为 PCB2 触摸焊盘、GPIO9 为 BOOT、GPIO10 为板载 LED，均已保留）；地址范围 0x08–0x77。</p>
           <h3>设备设置</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">界面语言</label><select id="cfgLang"><option value="">默认（中文）</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -529,7 +529,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       </div>
       <p class="hint">表中为<strong>默认接法</strong>（焊盘编号对应默认引脚）。该板没有固定硬件 I2C 引脚，固件默认把 GPIO4/GPIO5 用作 I2C；GPIO12~GPIO17 未引出（内置 4MB Flash）。板载 WS2812 使用 GPIO10（焊盘 14）、板载 BOOT 使用 GPIO9（焊盘 13），均已在板上连接。</p>
       <div class="notice">
-        <strong>自定义 OLED 引脚 / 地址：</strong>在「在线烧录 → 烧录时写入配置 → OLED 屏幕」或设备局域网网页的「屏幕」区修改 I2C 地址（<code>0x08–0x77</code>）与 SDA / SCL 引脚。可用引脚为 GPIO0–10、GPIO20–21（避免使用 BOOT=GPIO9 与板载 LED=GPIO10），且 SDA ≠ SCL；修改后请把模块 SDA / SCL 改接到对应 GPIO 焊盘，VCC / GND 仍接 3V3 / GND。地址需与模块实际一致（常见 0x3C，部分模块为 0x3D 或背面跳线可选）。改引脚后设备会自动重启并以新配置初始化屏幕；留空 / 不修改则使用默认 0x3C / GPIO4 / GPIO5。
+        <strong>自定义 OLED 引脚 / 地址：</strong>在「在线烧录 → 烧录时写入配置 → OLED 屏幕」或设备局域网网页的「屏幕」区修改 I2C 地址（<code>0x08–0x77</code>）与 SDA / SCL 引脚。可用引脚为 GPIO2–8、GPIO20–21（GPIO0/GPIO1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为板载 LED，均已保留），且 SDA ≠ SCL；修改后请把模块 SDA / SCL 改接到对应 GPIO 焊盘，VCC / GND 仍接 3V3 / GND。地址需与模块实际一致（常见 0x3C，部分模块为 0x3D 或背面跳线可选）。改引脚后设备会自动重启并以新配置初始化屏幕；留空 / 不修改则使用默认 0x3C / GPIO4 / GPIO5。
       </div>
 
       <h3>接线步骤</h3>
@@ -805,10 +805,10 @@ EN_HOME = dict(
           <h3>OLED display (optional · leave empty for defaults: address 0x3C, SDA=GPIO4, SCL=GPIO5)</h3>
           <div class="cfg-grid">
             <div><label for="cfgOledAddr">I2C address</label><input type="text" id="cfgOledAddr" maxlength="6" placeholder="0x3C" autocomplete="off"></div>
-            <div><label for="cfgOledSda">SDA pin (GPIO)</label><input type="number" id="cfgOledSda" min="0" max="21" step="1" placeholder="4"></div>
-            <div><label for="cfgOledScl">SCL pin (GPIO)</label><input type="number" id="cfgOledScl" min="0" max="21" step="1" placeholder="5"></div>
+            <div><label for="cfgOledSda">SDA pin (GPIO)</label><input type="number" id="cfgOledSda" min="2" max="21" step="1" placeholder="4"></div>
+            <div><label for="cfgOledScl">SCL pin (GPIO)</label><input type="number" id="cfgOledScl" min="2" max="21" step="1" placeholder="5"></div>
           </div>
-          <p class="hint">VCC goes to 3V3 and GND to GND — nothing to configure here. Usable pins: GPIO0–10, GPIO20–21 (avoid BOOT=GPIO9 and onboard LED=GPIO10; PCB2 touch pads use GPIO0/GPIO1, so do not move I2C there on the touch panel); address range 0x08–0x77.</p>
+          <p class="hint">VCC goes to 3V3 and GND to GND — nothing to configure here. Usable pins: GPIO2–8, GPIO20–21 (GPIO0/GPIO1 are PCB2 touch pads, GPIO9 is BOOT and GPIO10 is the onboard LED — all reserved); address range 0x08–0x77.</p>
           <h3>Device settings</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">Language</label><select id="cfgLang"><option value="">Default (Chinese)</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -913,7 +913,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       </div>
       <p class="hint">The table shows the <strong>default wiring</strong> (pad numbers match the default pins). The ESP32-C3-Zero has no dedicated hardware I2C pins; the firmware uses GPIO4/GPIO5 as I2C by default. GPIO12–GPIO17 are not broken out (stacked 4MB flash). The onboard WS2812 uses GPIO10 (pad 14) and the onboard BOOT button uses GPIO9 (pad 13) — both are already connected on the board.</p>
       <div class="notice">
-        <strong>Custom OLED pins / address:</strong> change the I2C address (<code>0x08–0x77</code>) and SDA / SCL pins under “Flash settings → OLED display” or on the device LAN page’s screen section. Usable pins are GPIO0–10 and GPIO20–21 (avoid BOOT=GPIO9 and onboard LED=GPIO10), and SDA must differ from SCL. Rewire the module’s SDA / SCL to the chosen GPIO pads; VCC / GND stay on 3V3 / GND. The address must match the module (usually 0x3C, some are 0x3D or selectable via a solder jumper). After changing pins the device restarts automatically to re-initialise the display; leaving the fields empty keeps the defaults 0x3C / GPIO4 / GPIO5.
+        <strong>Custom OLED pins / address:</strong> change the I2C address (<code>0x08–0x77</code>) and SDA / SCL pins under “Flash settings → OLED display” or on the device LAN page’s screen section. Usable pins are GPIO2–8 and GPIO20–21 (GPIO0/GPIO1 are touch pads, GPIO9 BOOT and GPIO10 the onboard LED — all reserved), and SDA must differ from SCL. Rewire the module’s SDA / SCL to the chosen GPIO pads; VCC / GND stay on 3V3 / GND. The address must match the module (usually 0x3C, some are 0x3D or selectable via a solder jumper). After changing pins the device restarts automatically to re-initialise the display; leaving the fields empty keeps the defaults 0x3C / GPIO4 / GPIO5.
       </div>
 
       <h3>Wiring steps</h3>

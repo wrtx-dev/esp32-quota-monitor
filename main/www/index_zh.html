@@ -127,10 +127,10 @@
     <label for="oledAddr">OLED I2C 地址（十六进制，默认 0x3C）</label>
     <input type="text" id="oledAddr" placeholder="0x3C" autocomplete="off">
     <label for="oledSda">OLED SDA 引脚（默认 GPIO4）</label>
-    <input type="number" id="oledSda" min="0" max="21" step="1" placeholder="4">
+    <input type="number" id="oledSda" min="2" max="21" step="1" placeholder="4">
     <label for="oledScl">OLED SCL 引脚（默认 GPIO5）</label>
-    <input type="number" id="oledScl" min="0" max="21" step="1" placeholder="5">
-    <div class="hint">VCC 接 3V3、GND 接 GND 无需配置；可用引脚 GPIO0–10、GPIO20–21（避免与 BOOT=GPIO9、LED=GPIO10 冲突）。修改 OLED 参数后设备会自动重启。</div>
+    <input type="number" id="oledScl" min="2" max="21" step="1" placeholder="5">
+    <div class="hint">VCC 接 3V3、GND 接 GND 无需配置；可用引脚 GPIO2–8、GPIO20–21（GPIO0–1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为 LED，不可用）。修改 OLED 参数后设备会自动重启。</div>
 
     <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
@@ -388,14 +388,22 @@ $('cfg').addEventListener('submit', async (e) => {
   }
   const addrRaw = String($('oledAddr').value || '').trim();
   const oledAddr = /^0x/i.test(addrRaw) ? parseInt(addrRaw, 16) : Number(addrRaw);
-  const oledSda = Number($('oledSda').value);
-  const oledScl = Number($('oledScl').value);
-  const pinOk = (p) => (Number.isInteger(p) && ((p >= 0 && p <= 10) || p === 20 || p === 21));
+  const parseRawNum = (id) => {
+    const raw = String($(id).value ?? '').trim();
+    return raw === '' ? NaN : Number(raw);
+  };
+  const oledSda = parseRawNum('oledSda');
+  const oledScl = parseRawNum('oledScl');
+  const tzOffset = parseRawNum('tzOffset');
+  const pinOk = (p) => (Number.isInteger(p) && ((p >= 2 && p <= 8) || p === 20 || p === 21));
   if (!Number.isInteger(oledAddr) || oledAddr < 8 || oledAddr > 119) {
     msg.className = 'msg err'; msg.textContent = 'OLED I2C 地址需在 0x08–0x77 之间'; return;
   }
   if (!pinOk(oledSda) || !pinOk(oledScl) || oledSda === oledScl) {
-    msg.className = 'msg err'; msg.textContent = 'OLED 引脚无效：可用 GPIO0–10、GPIO20–21，且 SDA 与 SCL 不能相同'; return;
+    msg.className = 'msg err'; msg.textContent = 'OLED 引脚无效：可用 GPIO2–8、GPIO20–21（避开触摸 0/1、BOOT 9、LED 10），且 SDA 与 SCL 不能相同'; return;
+  }
+  if (!Number.isInteger(tzOffset) || tzOffset < -12 || tzOffset > 14) {
+    msg.className = 'msg err'; msg.textContent = '时区需为 -12–14 的整数'; return;
   }
   const face = {
     idle: $('fcIdle').checked, happy: $('fcHappy').checked, worried: $('fcWorried').checked,
@@ -420,7 +428,7 @@ $('cfg').addEventListener('submit', async (e) => {
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
       standby: $('standbyMode').value,
       off: Math.max(0, Number($('scrTimeout').value) || 0),
-      tz: Number($('tzOffset').value) || 0,
+      tz: tzOffset,
     },
     display: {
       overview: $('dcOverview').checked,

@@ -11,12 +11,14 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin);
 void display_clear(void);
 void display_flush(void);
 
-// Panel control: display off/on (SSD1306 0xAE/0xAF) and contrast (0x81).
+// Panel control: display off/on including charge pump (off: 0xAE + 0x8D 0x10,
+// on: 0x8D 0x14 + 0xAF; GDDRAM/contrast retained) and contrast (0x81).
 void display_set_power(bool on);
+bool display_is_powered(void);
 void display_set_contrast(uint8_t contrast);
 
 // Page transition animation: draw the next screen into the off-screen buffer
-// with display_alt_begin(), then call display_alt_slide_in() to slide it in
+// with display_alt_begin(), then call display_alt_slide() to slide it in
 // from the right over the currently visible frame.
 void display_alt_begin(void);
 void display_alt_slide(int steps, int step_delay_ms);
@@ -38,6 +40,7 @@ int display_text_ascii_12(int x, int y, const char *s);
 int display_text_ascii_12_centered(int y, const char *s);
 int display_text_ascii_12_right(int x_right, int y, const char *s);
 
-// 12x12 CJK text (subset of glyphs, see tools/gen_fonts.py).
+// 16x16 CJK text (subset of glyphs, see tools/gen_fonts.py).
+int display_text_cjk_width(const char *utf8);
 int display_text_cjk(int x, int y, const char *utf8);
 int display_text_cjk_centered(int y, const char *utf8);

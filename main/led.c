@@ -5,6 +5,8 @@
 #include "driver/rmt_encoder.h"
 #include "esp_log.h"
 
+#include <string.h>
+
 // WS2812 timing at 10 MHz resolution (1 tick = 0.1 us)
 #define WS_T0H 3
 #define WS_T0L 9
@@ -19,6 +21,7 @@ static bool s_ready;
 
 void led_init(void)
 {
+    if (s_ready) return;
     rmt_tx_channel_config_t chan_cfg = {
         .gpio_num = PIN_NEOPIXEL,
         .clk_src = RMT_CLK_SRC_DEFAULT,
@@ -28,15 +31,24 @@ void led_init(void)
     };
     if (rmt_new_tx_channel(&chan_cfg, &s_chan) != ESP_OK) {
         ESP_LOGW(TAG, "rmt tx channel failed, LED disabled");
+        s_chan = NULL;
         return;
     }
-    rmt_copy_encoder_config_t copy_cfg = {};
+    rmt_copy_encoder_config_t copy_cfg;
+    memset(&copy_cfg, 0, sizeof(copy_cfg));
     if (rmt_new_copy_encoder(&copy_cfg, &s_copy_encoder) != ESP_OK) {
         ESP_LOGW(TAG, "rmt copy encoder failed");
+        s_copy_encoder = NULL;
+        if (rmt_del_channel(s_chan) != ESP_OK) ESP_LOGW(TAG, "rmt del channel failed");
+        s_chan = NULL;
         return;
     }
     if (rmt_enable(s_chan) != ESP_OK) {
         ESP_LOGW(TAG, "rmt enable failed");
+        if (rmt_del_encoder(s_copy_encoder) != ESP_OK) ESP_LOGW(TAG, "rmt del encoder failed");
+        s_copy_encoder = NULL;
+        if (rmt_del_channel(s_chan) != ESP_OK) ESP_LOGW(TAG, "rmt del channel failed");
+        s_chan = NULL;
         return;
     }
     s_ready = true;

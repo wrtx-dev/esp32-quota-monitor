@@ -127,10 +127,10 @@
     <label for="oledAddr">OLED I2C address (hex, default 0x3C)</label>
     <input type="text" id="oledAddr" placeholder="0x3C" autocomplete="off">
     <label for="oledSda">OLED SDA pin (default GPIO4)</label>
-    <input type="number" id="oledSda" min="0" max="21" step="1" placeholder="4">
+    <input type="number" id="oledSda" min="2" max="21" step="1" placeholder="4">
     <label for="oledScl">OLED SCL pin (default GPIO5)</label>
-    <input type="number" id="oledScl" min="0" max="21" step="1" placeholder="5">
-    <div class="hint">VCC goes to 3V3 and GND to GND — nothing to configure. Usable pins: GPIO0–10, GPIO20–21 (avoid BOOT=GPIO9, LED=GPIO10). The device restarts automatically after changing OLED settings.</div>
+    <input type="number" id="oledScl" min="2" max="21" step="1" placeholder="5">
+    <div class="hint">VCC goes to 3V3 and GND to GND — nothing to configure. Usable pins: GPIO2–8, GPIO20–21 (GPIO0–1 are touch pads, GPIO9 BOOT, GPIO10 LED — reserved). The device restarts automatically after changing OLED settings.</div>
 
     <label for="scrContrast">Screen contrast <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
@@ -339,6 +339,7 @@ function renderEditor() {
 
     row.querySelector('.aType').addEventListener('change', (e) => {
       accts[idx].type = e.target.value;
+      if (!accts[idx].name) row.querySelector('.aName').placeholder = 'Display name (default ' + TYPE_NAME[e.target.value] + ')';
     });
     row.querySelector('.aName').addEventListener('input', (e) => { accts[idx].name = e.target.value; });
     row.querySelector('.aKey').addEventListener('input', (e) => { accts[idx].key = e.target.value; });
@@ -388,14 +389,22 @@ $('cfg').addEventListener('submit', async (e) => {
   }
   const addrRaw = String($('oledAddr').value || '').trim();
   const oledAddr = /^0x/i.test(addrRaw) ? parseInt(addrRaw, 16) : Number(addrRaw);
-  const oledSda = Number($('oledSda').value);
-  const oledScl = Number($('oledScl').value);
-  const pinOk = (p) => (Number.isInteger(p) && ((p >= 0 && p <= 10) || p === 20 || p === 21));
+  const parseRawNum = (id) => {
+    const raw = String($(id).value ?? '').trim();
+    return raw === '' ? NaN : Number(raw);
+  };
+  const oledSda = parseRawNum('oledSda');
+  const oledScl = parseRawNum('oledScl');
+  const tzOffset = parseRawNum('tzOffset');
+  const pinOk = (p) => (Number.isInteger(p) && ((p >= 2 && p <= 8) || p === 20 || p === 21));
   if (!Number.isInteger(oledAddr) || oledAddr < 8 || oledAddr > 119) {
     msg.className = 'msg err'; msg.textContent = 'OLED I2C address must be between 0x08 and 0x77'; return;
   }
   if (!pinOk(oledSda) || !pinOk(oledScl) || oledSda === oledScl) {
-    msg.className = 'msg err'; msg.textContent = 'Invalid OLED pins: use GPIO0–10 or GPIO20–21, and SDA ≠ SCL'; return;
+    msg.className = 'msg err'; msg.textContent = 'Invalid OLED pins: use GPIO2–8 or GPIO20–21 (reserved: touch 0/1, BOOT 9, LED 10), and SDA ≠ SCL'; return;
+  }
+  if (!Number.isInteger(tzOffset) || tzOffset < -12 || tzOffset > 14) {
+    msg.className = 'msg err'; msg.textContent = 'Timezone must be an integer between -12 and 14'; return;
   }
   const face = {
     idle: $('fcIdle').checked, happy: $('fcHappy').checked, worried: $('fcWorried').checked,
@@ -420,7 +429,7 @@ $('cfg').addEventListener('submit', async (e) => {
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
       standby: $('standbyMode').value,
       off: Math.max(0, Number($('scrTimeout').value) || 0),
-      tz: Number($('tzOffset').value) || 0,
+      tz: tzOffset,
     },
     display: {
       overview: $('dcOverview').checked,

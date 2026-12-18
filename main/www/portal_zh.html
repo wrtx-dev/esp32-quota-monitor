@@ -80,11 +80,13 @@
 const $ = (id) => document.getElementById(id);
 let cur = null;
 let saved = false;
+let userTouched = false;
 
 async function scan() {
   const btn = $('rescan'), sel = $('ssidSel');
   btn.disabled = true;
   const old = sel.value;
+  const manual = $('ssidManual').value.trim();
   sel.innerHTML = '<option value="">正在扫描…</option>';
   try {
     const r = await fetch('/scan', { cache: 'no-store' });
@@ -97,18 +99,26 @@ async function scan() {
       o.textContent = n.ssid + (n.secure ? ' 🔒' : '');
       sel.appendChild(o);
     });
-    const want = (cur && cur.ssid) || old;
+    const want = manual || old || (!userTouched && cur && cur.ssid);
     if (want && nets.some((n) => n.ssid === want)) {
       sel.value = want;
-      $('ssidManual').value = '';
+      if ($('ssidManual').value.trim() === manual) $('ssidManual').value = '';
+    } else if (want && !$('ssidManual').value.trim()) {
+      $('ssidManual').value = want;
     }
   } catch (e) {
     sel.innerHTML = '<option value="">扫描失败，请手动输入</option>';
+    const keep = manual || old;
+    if (keep && !$('ssidManual').value.trim()) $('ssidManual').value = keep;
   }
   btn.disabled = false;
 }
 
 $('rescan').addEventListener('click', scan);
+$('ssidSel').addEventListener('change', () => {
+  userTouched = true;
+  if ($('ssidSel').value) $('ssidManual').value = '';
+});
 
 $('cfg').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -141,7 +151,6 @@ $('cfg').addEventListener('submit', async (e) => {
   try {
     const r = await fetch('/status', { cache: 'no-store' });
     cur = await r.json();
-    if (cur.ssid && $('ssidManual')) $('ssidManual').value = cur.ssid;
   } catch (e) {}
   await scan();
 })();

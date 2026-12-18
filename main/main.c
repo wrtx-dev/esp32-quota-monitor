@@ -114,13 +114,17 @@ static btn_event_t button_poll(void)
 // WiFi
 // ---------------------------------------------------------------------------
 
+static volatile bool s_sta_disconnected;
+
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         ESP_LOGW(TAG, "STA disconnected");
+        s_sta_disconnected = true;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
         ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&e->ip_info.ip));
+        s_sta_disconnected = false;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
         ESP_LOGI(TAG, "client joined provisioning AP");
     }
@@ -141,7 +145,9 @@ static void wifi_init(void)
                                                         wifi_event_handler, NULL, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+    // Allow modem sleep between beacons/fetches to cut idle current and heat;
+    // MIN_MODEM still wakes promptly for HTTP requests.
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
 }
 
 static bool wifi_sta_has_ip(void)
@@ -163,18 +169,29 @@ static bool wifi_get_ip_str(char *buf, size_t n)
     return true;
 }
 
-static void wifi_apply_sta_config(void)
+static bool wifi_apply_sta_config(void)
 {
     settings_t cfg;
     settings_get(&cfg);
     wifi_config_t wc;
     memset(&wc, 0, sizeof(wc));
-    strncpy((char *)wc.sta.ssid, cfg.ssid, sizeof(wc.sta.ssid) - 1);
-    strncpy((char *)wc.sta.password, cfg.pass, sizeof(wc.sta.password) - 1);
+    // wifi_sta_config_t fields hold fixed-length SSID (32) / PSK (64) without
+    // requiring a NUL terminator; do not lose the last byte of max-length values.
+    size_t slen = strnlen(cfg.ssid, sizeof(cfg.ssid));
+    if (slen > sizeof(wc.sta.ssid)) slen = sizeof(wc.sta.ssid);
+    memcpy(wc.sta.ssid, cfg.ssid, slen);
+    size_t plen = strnlen(cfg.pass, sizeof(cfg.pass));
+    if (plen > sizeof(wc.sta.password)) plen = sizeof(wc.sta.password);
+    memcpy(wc.sta.password, cfg.pass, plen);
     wc.sta.threshold.authmode = WIFI_AUTH_OPEN;  // accept open/WPA/WPA2/WPA3
     wc.sta.pmf_cfg.capable = true;
     wc.sta.pmf_cfg.required = false;
-    esp_wifi_set_config(WIFI_IF_STA, &wc);
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wc);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_wifi_set_config failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    return true;
 }
 
 // Blocking connect with LED feedback and timeout.
@@ -184,16 +201,35 @@ static bool wifi_sta_connect(uint32_t timeout_ms)
     settings_get(&cfg);
     if (!cfg.ssid[0]) return false;
 
-    wifi_apply_sta_config();
-    esp_wifi_connect();
+    if (!wifi_apply_sta_config()) return false;
+    s_sta_disconnected = false;
+    esp_err_t cerr = esp_wifi_connect();
+    if (cerr != ESP_OK) {
+        ESP_LOGW(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(cerr));
+        s_sta_disconnected = true;
+    }
 
     settings_t scfg;
     settings_get(&scfg);
     bool led_off = (scfg.led_mode == LED_MODE_OFF);
 
     uint32_t start = now_ms();
+    uint32_t last_attempt = start;
     while ((uint32_t)(now_ms() - start) < timeout_ms) {
         if (wifi_sta_has_ip()) return true;
+        // The first association can fail transiently (AP still booting, DHCP
+        // hiccup); retry every 2 s while the STA is disconnected.
+        uint32_t elapsed = (uint32_t)(now_ms() - start);
+        if (s_sta_disconnected && elapsed + 3000 < timeout_ms &&
+            (uint32_t)(now_ms() - last_attempt) >= 2000) {
+            last_attempt = now_ms();
+            s_sta_disconnected = false;
+            esp_err_t rerr = esp_wifi_connect();
+            if (rerr != ESP_OK) {
+                ESP_LOGW(TAG, "retry connect failed: %s", esp_err_to_name(rerr));
+                s_sta_disconnected = true;
+            }
+        }
         if (led_off) led_output(0, 0, 0);
         else led_breath_color(0, 30, 60);
         vTaskDelay(pdMS_TO_TICKS(50));
@@ -251,19 +287,25 @@ static void portal_run(void)
     vTaskDelay(pdMS_TO_TICKS(100));
 
     web_set_net(true, false, "192.168.4.1");
+    web_note_activity();
     web_dns_start();
-    display_set_power(true);
-    ui_portal_screen(ap_ssid);
 
-    uint32_t start = now_ms();
-    const uint32_t timeout_ms = 10 * 60 * 1000;  // 10 minutes
+    const uint32_t timeout_ms = 10 * 60 * 1000;  // restart after 10 idle minutes
+    bool portal_drawn = false;
     while (1) {
+        // Idempotent power-on; draw the portal once the panel is actually on
+        // (retries a failed wake sequence while in the portal loop).
+        display_set_power(true);
+        if (!portal_drawn && display_is_powered()) {
+            ui_portal_screen(ap_ssid);
+            portal_drawn = true;
+        }
         settings_t pcfg;
         settings_get(&pcfg);
         if (pcfg.led_mode == LED_MODE_OFF) led_output(0, 0, 0);
         else led_breath_color(50, 0, 50);
-        if ((uint32_t)(now_ms() - start) > timeout_ms) {
-            ESP_LOGI(TAG, "portal timeout, restarting");
+        if ((uint32_t)(now_ms() - web_last_activity_ms()) > timeout_ms) {
+            ESP_LOGI(TAG, "portal idle timeout, restarting");
             esp_restart();
         }
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -789,9 +831,15 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
 
 static void monitor_loop(void)
 {
-    char ip[16];
-    wifi_get_ip_str(ip, sizeof(ip));
-    web_set_net(false, true, ip);
+    char ip[16] = "";
+    bool net_now = wifi_sta_has_ip();
+    if (net_now) {
+        if (!wifi_get_ip_str(ip, sizeof(ip))) net_now = false;
+    }
+    web_set_net(false, net_now, ip);
+    char web_ip[16];
+    memcpy(web_ip, ip, sizeof(web_ip));
+    bool web_net = net_now;
     time_sync_start();
 
     account_result_t results[MAX_ACCOUNTS];
@@ -816,13 +864,17 @@ static void monitor_loop(void)
     uint32_t start_ms = now_ms();
     uint32_t last_rotate = start_ms;
     uint32_t last_render = 0;
-    uint32_t last_reconnect = 0;
+    uint32_t last_reconnect = start_ms;
+    uint32_t reconnect_delay_ms = 5000;  // exponential backoff, capped at 60 s
     uint32_t last_led = 0;
     uint32_t last_input = start_ms;
+    uint32_t last_net_report = start_ms;
+    uint32_t last_touch_scan = start_ms;
     bool first = true;
     bool net_state = true;
     bool animate_next = false;
     bool auto_paused = false;      // paused by a manual BOOT page switch
+    uint8_t touch_pending = 0;     // newly-pressed touch events not yet handled
     uint32_t last_manual = 0;
     disp_mode_t disp = DISP_PAGE;
     uint8_t standby_item = 0;      // 0 = clock, 1 = mascot face
@@ -842,6 +894,17 @@ static void monitor_loop(void)
         uint8_t lang = cfg.lang;
         uint8_t count = cfg.account_count;
         uint8_t tp = total_pages(count, cfg.display_flags);
+        // Sanity-check the rotation interval at point of use: a corrupted/zero
+        // value must never make the rotation condition fire every loop tick.
+        uint16_t rot_sec = (cfg.rotate_sec >= MIN_ROTATE_SEC && cfg.rotate_sec <= MAX_ROTATE_SEC)
+                               ? cfg.rotate_sec : DEFAULT_ROTATE_SEC;
+        uint32_t rot_ms = (uint32_t)rot_sec * 1000UL;
+        // Keep the page index valid when display_flags shrinks the page count.
+        if (tp > 0 && page >= tp) {
+            page = (uint8_t)(page % tp);
+            animate_next = false;
+            last_render = 0;
+        }
 
         // Pull fresh results/history produced by the background fetch task.
         if (shared_data_snapshot(results, s_ui_hist, &seen_version)) {
@@ -874,22 +937,33 @@ static void monitor_loop(void)
                     reset_all = true;
                 }
                 if (cfg.lang != prev.lang) last_render = 0;
+                if (cfg.rotate_sec != prev.rotate_sec) {
+                    last_rotate = now;
+                    last_standby_rotate = now;
+                }
                 // Web activity counts as user interaction: wake the screen.
                 last_input = now;
-                if (disp == DISP_OFF) display_set_power(true);
+                if (disp != DISP_PAGE) {
+                    last_rotate = now;
+                    last_standby_rotate = now;
+                    animate_next = false;
+                }
                 disp = DISP_PAGE;
             }
             ESP_LOGI(TAG, "config applied%s: accounts=%u refresh=%lu rotate=%u lang=%u led=%u",
                      reset_all ? " (reset)" : "", count,
-                     (unsigned long)cfg.refresh_sec, cfg.rotate_sec, lang, cfg.led_mode);
+                     (unsigned long)cfg.refresh_sec, rot_sec, lang, cfg.led_mode);
             if (reset_all) {
                 shared_data_reset(true);
                 shared_data_snapshot(results, s_ui_hist, &seen_version);
                 fetch_request_refresh();
                 page = 0;
                 last_rotate = now;
+                last_standby_rotate = now;
                 animate_next = false;
                 auto_paused = false;
+                reconnect_delay_ms = 5000;
+                last_reconnect = now;
             }
             last_render = 0;
             prev = cfg;
@@ -897,10 +971,20 @@ static void monitor_loop(void)
         }
 
         btn_event_t btn = button_poll();
-        uint8_t touch_pressed = touch_scan();
+        // Touch scanning at ~50 Hz (20 ms) is enough for debounce/response and
+        // halves pad drive pulses, settling current and CPU wakeups.
+        uint8_t touch_new = 0;
+        if ((uint32_t)(now - last_touch_scan) >= 20) {
+            last_touch_scan = now;
+            touch_new = touch_scan();
+        }
+        // Handle one touch event set per tick; never merge a deferred event
+        // with a fresh press (which could fake a simultaneous two-pad touch).
+        uint8_t touch_event = touch_pending ? touch_pending : touch_new;
+        touch_pending = touch_pending ? touch_new : 0;
         bool was_page = (disp == DISP_PAGE);
 
-        if (btn != BTN_NONE || touch_pressed) last_input = now;
+        if (btn != BTN_NONE || touch_event) last_input = now;
 
         if (btn == BTN_LONG) {
             ESP_LOGI(TAG, "long press: switching to provisioning portal");
@@ -913,9 +997,12 @@ static void monitor_loop(void)
         }
         if (btn == BTN_SHORT) {
             if (!was_page) {
-                // Waking from clock / screen off only: no page change.
+                // Waking from clock / screen off only: no page change. Any touch
+                // in the same tick is also a wake-only event, so drop it here
+                // instead of letting it fire as a page action on the next tick.
                 last_render = 0;
                 animate_next = false;
+                touch_pending = 0;
             } else if (tp > 1) {
                 ESP_LOGI(TAG, "short press: next page, auto rotation paused");
                 page = (uint8_t)((page + 1) % tp);
@@ -924,11 +1011,14 @@ static void monitor_loop(void)
                 last_manual = now;
                 animate_next = true;
                 last_render = 0;
+                if (touch_event) touch_pending = touch_event;  // handle on next tick
             } else {
                 ESP_LOGI(TAG, "short press: refresh now");
                 fetch_request_refresh();
+                if (touch_event) touch_pending = touch_event;
             }
-        } else if (touch_pressed) {
+        } else if (touch_event) {
+            uint8_t touch_pressed = touch_event;
             if (!was_page) {
                 // Waking from clock / screen off only: no page change.
                 last_render = 0;
@@ -957,12 +1047,32 @@ static void monitor_loop(void)
         }
 
         bool net = wifi_sta_has_ip();
+        // Keep /status in sync with the STA link state and DHCP IP.
+        if (net != web_net || (uint32_t)(now - last_net_report) >= 1000) {
+            last_net_report = now;
+            char cur_ip[16] = "";
+            if (net && !wifi_get_ip_str(cur_ip, sizeof(cur_ip))) net = false;
+            if (net != web_net || strcmp(cur_ip, web_ip) != 0) {
+                memcpy(web_ip, cur_ip, sizeof(web_ip));
+                web_net = net;
+                web_set_net(false, net, cur_ip);
+            }
+        }
         if (!net) {
-            if ((uint32_t)(now - last_reconnect) >= 5000) {
+            if ((uint32_t)(now - last_reconnect) >= reconnect_delay_ms) {
                 last_reconnect = now;
-                ESP_LOGW(TAG, "no IP, reconnecting to '%s'", cfg.ssid);
-                wifi_apply_sta_config();
-                esp_wifi_connect();
+                uint32_t next_delay = reconnect_delay_ms < 60000
+                                          ? reconnect_delay_ms * 2 : 60000;
+                if (next_delay > 60000) next_delay = 60000;
+                ESP_LOGW(TAG, "no IP, reconnecting to '%s' (next retry in %lu ms)",
+                         cfg.ssid, (unsigned long)next_delay);
+                if (wifi_apply_sta_config()) {
+                    esp_err_t cerr = esp_wifi_connect();
+                    if (cerr != ESP_OK) {
+                        ESP_LOGW(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(cerr));
+                    }
+                }
+                reconnect_delay_ms = next_delay;
             }
             if (net_state) {
                 net_state = false;
@@ -976,6 +1086,8 @@ static void monitor_loop(void)
             if (!net_state || !s_fetch_net_ok) {
                 net_state = true;
                 s_fetch_net_ok = true;
+                reconnect_delay_ms = 5000;
+                last_reconnect = now;
                 fetch_request_refresh();
             }
         }
@@ -988,9 +1100,10 @@ static void monitor_loop(void)
         } else if (cfg.clock_timeout_sec > 0 && idle >= (uint32_t)cfg.clock_timeout_sec * 1000UL) {
             want = DISP_STANDBY;
         }
+        // Idempotent; also retries a failed panel power transition (throttled
+        // inside display.c) while the desired state differs from s_panel_on.
+        display_set_power(want != DISP_OFF);
         if (want != disp) {
-            if (disp == DISP_OFF && want != DISP_OFF) display_set_power(true);
-            if (want == DISP_OFF) display_set_power(false);
             if (want == DISP_PAGE) {
                 last_rotate = now;
                 animate_next = false;
@@ -1009,7 +1122,7 @@ static void monitor_loop(void)
         // the face comes back in BOTH mode). The state-based mood is only used
         // as the initial expression when entering standby.
         if (disp == DISP_STANDBY && cfg.standby_mode != STANDBY_CLOCK &&
-            (uint32_t)(now - last_standby_rotate) >= (uint32_t)cfg.rotate_sec * 1000) {
+            (uint32_t)(now - last_standby_rotate) >= rot_ms) {
             last_standby_rotate = now;
             if (cfg.standby_mode == STANDBY_FACE) {
                 uint8_t next = next_enabled_mood(standby_face_mood, cfg.face_mask);
@@ -1038,7 +1151,7 @@ static void monitor_loop(void)
 
         // Rotate OLED pages.
         if (!auto_paused && disp == DISP_PAGE && tp > 1 &&
-            (uint32_t)(now - last_rotate) >= (uint32_t)cfg.rotate_sec * 1000) {
+            (uint32_t)(now - last_rotate) >= rot_ms) {
             last_rotate = now;
             page = (uint8_t)((page + 1) % tp);
             animate_next = true;
@@ -1078,7 +1191,7 @@ static void monitor_loop(void)
             }
         }
 
-        if ((uint32_t)(now - last_led) >= 40) {
+        if ((uint32_t)(now - last_led) >= 100) {
             last_led = now;
             led_update(&cfg, results, net, net && s_fetch_busy);
         }

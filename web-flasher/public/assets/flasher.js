@@ -29,7 +29,7 @@ const T = {
     resetting: '正在复位设备（ESP32-C3 原生 USB 串口使用 USB-JTAG 复位序列）…',
     resetFail: '自动复位失败，请手动拔插 USB 或按一下 RESET 键。',
     dispMeterRequired: '显示内容里至少保留一个 OpenCode 窗口（5 小时 / 每周 / 每月）。',
-    oledInvalid: 'OLED 参数无效：地址需在 0x08–0x77，引脚可用 GPIO0–10、GPIO20–21，且 SDA ≠ SCL。',
+    oledInvalid: 'OLED 参数无效：地址需在 0x08–0x77，引脚可用 GPIO2–8、GPIO20–21，且 SDA ≠ SCL。',
     faceRequired: '待机表情至少选择一种。',
   },
   en: {
@@ -54,7 +54,7 @@ const T = {
     resetting: 'Resetting the device (USB-JTAG reset sequence for the ESP32-C3 native USB port)…',
     resetFail: 'Automatic reset failed — unplug/replug USB or press the RESET button.',
     dispMeterRequired: 'Keep at least one OpenCode window (5-hour / weekly / monthly) enabled.',
-    oledInvalid: 'Invalid OLED settings: address 0x08–0x77, pins GPIO0–10 or GPIO20–21, and SDA ≠ SCL.',
+    oledInvalid: 'Invalid OLED settings: address 0x08–0x77, pins GPIO2–8 or GPIO20–21, and SDA ≠ SCL.',
     faceRequired: 'Keep at least one standby expression enabled.',
   },
 };
@@ -236,7 +236,7 @@ function collectProvisionConfig() {
     }
     if (oledRaw.sda) { sda = Number(oledRaw.sda); oled.sda = sda; }
     if (oledRaw.scl) { scl = Number(oledRaw.scl); oled.scl = scl; }
-    const pinOk = (p) => Number.isInteger(p) && ((p >= 0 && p <= 10) || p === 20 || p === 21);
+    const pinOk = (p) => Number.isInteger(p) && ((p >= 2 && p <= 8) || p === 20 || p === 21);
     if (!Number.isInteger(addr) || addr < 0x08 || addr > 0x77 || !pinOk(sda) || !pinOk(scl) || sda === scl) {
       throw new Error(t.oledInvalid);
     }

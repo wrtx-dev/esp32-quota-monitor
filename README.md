@@ -89,10 +89,10 @@
       - `晕头转向`（全部请求出错）：`><` 眼 + 波浪嘴 + 晃动；
       - `睡着`（断网）：闭眼弧线 + 上飘的 `z`；
     - **时钟与表情轮播**（默认）：按「OLED 轮换间隔」在时钟与表情之间自动切换，切换带滑动动画；
-  - 再超过「息屏时间」（默认 0 = 不熄屏，最大 3600 秒）后发送 SSD1306 `0xAE` 关闭面板，停止刷新（数据仍在后台抓取）；
+  - 再超过「息屏时间」（默认 0 = 不熄屏，最大 3600 秒）后发送 SSD1306 `0xAE` 并关闭电荷泵（`0x8D 0x10`）息屏（唤醒时恢复 `0x8D 0x14` + `0xAF`），停止刷新（数据仍在后台抓取）；
   - 任意 BOOT 按键或网页保存配置都会唤醒并重置空闲计时（唤醒按键不翻页，也不切期待机项）；
   - 屏幕对比度可在网页用滑块调整（20–255，默认 207，立即生效）。
-- **板载 LED（WS2812）网页可控**，四种模式（NVS 持久化，保存后立即生效）：
+- **板载 LED（WS2812）网页可控**，五种模式（NVS 持久化，保存后立即生效）：
   - `状态指示（默认）`：呼吸灯，蓝色=请求中、紫色=配网、绿色=全部正常、黄色=任一 OpenCode 窗口 ≥75%
     或 DeepSeek 余额 ≤10、红色=≥90%/限流/余额不可用/请求出错/断网
   - `关闭`：常灭（配网/开机连接阶段也保持熄灭）
@@ -144,7 +144,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 生成物：`build/esp32-quota-monitor.bin`（约 1.07 MB，应用分区 1500 KB，剩余约 30%）；`idf.py merge-bin` 生成 `build/merged-binary.bin`（约 1.13 MB，用于网页在线烧录）。
 
 `sdkconfig.defaults` 关键配置：4MB Flash、USB-Serial-JTAG 控制台、主任务栈 12 KB、
-完整证书包（HTTPS）、SNTP 3 个服务器、尺寸优化；网络抓取由独立 fetch 任务（12 KB 栈，TLS 握手在其中进行）执行，不阻塞 OLED/按键/LED。
+完整证书包（HTTPS）、SNTP（主/备 2 个服务器）、尺寸优化；网络抓取由独立 fetch 任务（12 KB 栈，TLS 握手在其中进行）执行，不阻塞 OLED/按键/LED。
 
 ## 使用流程
 
@@ -161,7 +161,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 
 ## 可配置项一览
 
-所有配置都保存在设备 NVS（明文，请勿用于共享设备）。除 WiFi 外的项目既可在设备局域网网页修改，也可在网页在线烧录时通过「烧录时写入配置」一并写入（`provision` 分区，首启导入后擦除；烧录时留空 / 不勾选则使用默认值或设备当前设置）；配网热点页面只配置 WiFi。
+所有配置都保存在设备 NVS（明文，请勿用于共享设备）。除 WiFi 外的项目既可在设备局域网网页修改，也可在网页在线烧录时通过「烧录时写入配置」一并写入（`provision` 分区，首启导入成功即擦除；若 NVS 保存失败会暂留分区以便下次启动重试；烧录时留空 / 不勾选则使用默认值或设备当前设置）；配网热点页面只配置 WiFi。
 
 | 配置项 | 默认值 / 范围 | 设备网页 | 烧录时写入 |
 | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 | 数据刷新间隔 | 60 秒（15–3600） | ✅ | ✅ |
 | OLED 轮换间隔 | 10 秒（5–120） | ✅ | ✅ |
 | OLED I2C 地址 | `0x3C`（`0x08–0x77`） | ✅（修改后自动重启） | ✅ |
-| OLED SDA / SCL 引脚 | GPIO4 / GPIO5（可用 GPIO0–10、GPIO20–21，SDA≠SCL；VCC=3V3、GND=GND 无需配置） | ✅（修改后自动重启） | ✅ |
+| OLED SDA / SCL 引脚 | GPIO4 / GPIO5（可用 GPIO2–8、GPIO20–21；GPIO0/1/9/10 保留给触摸/BOOT/LED，SDA≠SCL；VCC=3V3、GND=GND 无需配置） | ✅（修改后自动重启） | ✅ |
 | 屏幕对比度 | 207（20–255） | ✅ | ✅ |
 | 待机时间（进入待机） | 30 秒（0 = 关闭待机，最大 3600） | ✅ | ✅ |
 | 待机显示 | 时钟与表情轮播（`clock` / `face` / `both`） | ✅ | ✅ |
@@ -182,7 +182,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 | 板载 LED 模式 | 状态指示（关闭 / 红色常亮 / 绿色常亮 / 多色闪烁） | ✅ | ✅ |
 | 板载 LED 亮度 | 50%（5–100，作用于单色/多色闪烁） | ✅ | ✅ |
 
-说明：设备网页保存后立即生效（OLED 地址 / 引脚变更会自动重启设备）；烧录时写入的配置随固件写入 `provision` 分区，首次启动导入 NVS 并擦除分区。旧固件遗留的单个 API Key 会自动迁移为第一个 OpenCode 账号。
+说明：设备网页保存后立即生效（OLED 地址 / 引脚变更会自动重启设备）；烧录时写入的配置随固件写入 `provision` 分区，首次启动导入 NVS 并擦除分区（仅在 NVS 保存失败时保留分区待下次启动重试）。旧固件遗留的单个 API Key 会自动迁移为第一个 OpenCode 账号。
 
 ## 目录结构
 
@@ -199,7 +199,7 @@ main/
   usage.c/.h        通用 HTTPS GET + cJSON：OpenCode Go 用量解析、DeepSeek 余额解析
   ui.c/.h           OLED 界面：标题条、汇总页、OpenCode 页、DeepSeek 页、趋势页（sparkline+预测）、
                     待机时钟、账号错误页、消息页、配网页
-  face.c/.h         待机表情程序化渲染器（6 种情绪 + 随机动作，128×64 1bpp，无第三方库）
+  face.c/.h         待机表情程序化渲染器（7 种表情含飙车 + 随机动作，128×64 1bpp，无第三方库）
   touch.c/.h        软件 RC 电容触摸焊盘检测（GPIO0/GPIO1，PCB2 的 TP1/TP2）
   web.c/.h          HTTP 服务器（/、/status、/scan、/save）、Captive DNS、账号结果缓存
   www/portal_zh.html / portal_en.html  配网页（仅 WiFi，AP 模式 / 下返回）
@@ -254,7 +254,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 `old` 为原配置中的账号下标：当 `key` 为空且 `old` 有效时沿用原有 Key（页面编辑时不会回传明文 Key）；
 `old` 为 `null` 时必须提供 `key`，否则该条被忽略。最多 6 个账号，名称仅保留可打印 ASCII。
 `led.mode` 取值 `status` / `off` / `red` / `green` / `rainbow`，`brightness` 为 5–100。
-`oled`：`addr` 为 7 位 I2C 地址（0x08–0x77，默认 60=0x3C），`sda`/`scl` 为引脚（GPIO0–10、GPIO20–21，默认 4/5，SDA≠SCL；非法值被忽略）。
+`oled`：`addr` 为 7 位 I2C 地址（0x08–0x77，默认 60=0x3C），`sda`/`scl` 为引脚（GPIO2–8、GPIO20–21，默认 4/5，SDA≠SCL；GPIO0/1/9/10 保留，非法值被忽略）。
 `face`：7 个布尔开关（`idle/happy/worried/stressed/dizzy/sleepy/racing`），至少需开启一个；`racing` 既是独立可轮换表情，也是开心情绪中的彩蛋。
 `screen`：`contrast` 20–255，`clock` 为待机时间（0–3600 秒，0 = 关闭待机），`standby` 为待机显示
 （`clock` / `face` / `both`），`off` 为息屏时间（0–3600 秒，0 = 不熄屏），`tz` 为 UTC 偏移小时（-12..14）。

@@ -2,13 +2,13 @@
 CONFIG_IDF_TARGET="esp32c3"
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
-# Larger main task stack: TLS handshakes happen on the main task
+# Larger main task stack (UI/portal loop); TLS handshakes run in the fetch task
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
 
 # Console over the native USB-Serial-JTAG port
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
-# SNTP servers
+# SNTP server slots (2 servers are configured in main.c)
 CONFIG_LWIP_SNTP_MAX_SERVERS=3
 
 # HTTPS certificate bundle for opencode.ai

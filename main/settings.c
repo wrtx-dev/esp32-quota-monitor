@@ -10,10 +10,15 @@
 
 static const char *TAG = "settings";
 
-// ESP32-C3 pins usable for I2C: GPIO0-10, GPIO20-21 (12-17 are flash, 18/19 USB,
+// ESP32-C3 pins usable for I2C: GPIO2-8, GPIO20-21 (12-17 are flash, 18/19 USB,
 // 11 is not exposed on most modules). VCC/GND of the OLED are fixed to 3V3/GND.
+// Reserved board pins are excluded: GPIO0/1 touch pads, GPIO9 BOOT, GPIO10 LED.
 bool settings_valid_pin(int pin)
 {
+    if (pin == PIN_TOUCH_LEFT || pin == PIN_TOUCH_RIGHT ||
+        pin == PIN_BOOT || pin == PIN_NEOPIXEL) {
+        return false;
+    }
     return (pin >= 0 && pin <= 10) || pin == 20 || pin == 21;
 }
 
@@ -124,11 +129,19 @@ static void load_locked(void)
     // Accounts are stored as a compact blob: type(1) + name(24) + key(160).
     uint8_t cnt = 0;
     len = sizeof(s_settings.accounts);
-    esp_err_t aerr = nvs_get_blob(h, "accs", s_settings.accounts, &len);
-    if (aerr == ESP_OK) {
-        if (nvs_get_u8(h, "acount", &cnt) == ESP_OK && cnt <= MAX_ACCOUNTS) {
-            s_settings.account_count = cnt;
+    bool blob_ok = false;
+    if (nvs_get_blob(h, "accs", s_settings.accounts, &len) == ESP_OK &&
+        len == sizeof(s_settings.accounts)) {
+        blob_ok = true;
+        for (int i = 0; i < MAX_ACCOUNTS; i++) {
+            s_settings.accounts[i].name[sizeof(s_settings.accounts[i].name) - 1] = '\0';
+            s_settings.accounts[i].api_key[sizeof(s_settings.accounts[i].api_key) - 1] = '\0';
         }
+    } else {
+        memset(s_settings.accounts, 0, sizeof(s_settings.accounts));
+    }
+    if (blob_ok && nvs_get_u8(h, "acount", &cnt) == ESP_OK && cnt <= MAX_ACCOUNTS) {
+        s_settings.account_count = cnt;
     }
 
     // Migrate the legacy single key ("key") into the first account.
@@ -151,37 +164,57 @@ static void load_locked(void)
              s_settings.rotate_sec, s_settings.lang, s_settings.account_count);
 }
 
-static bool save_locked(void)
+static bool save_locked(const settings_t *cfg)
 {
     nvs_handle_t h;
     if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) {
         ESP_LOGE(TAG, "nvs_open failed");
         return false;
     }
-    nvs_set_str(h, "ssid", s_settings.ssid);
-    nvs_set_str(h, "pass", s_settings.pass);
-    nvs_set_u32(h, "refresh", s_settings.refresh_sec);
-    nvs_set_u16(h, "rotate", s_settings.rotate_sec);
-    nvs_set_u8(h, "lang", s_settings.lang);
-    nvs_set_u8(h, "ledm", s_settings.led_mode);
-    nvs_set_u8(h, "ledbr", s_settings.led_brightness);
-    nvs_set_u8(h, "scr_c", s_settings.screen_contrast);
-    nvs_set_u16(h, "clk_to", s_settings.clock_timeout_sec);
-    nvs_set_u8(h, "stby", s_settings.standby_mode);
-    nvs_set_u16(h, "scr_to", s_settings.screen_timeout_sec);
-    nvs_set_i8(h, "tz", s_settings.tz_offset);
-    nvs_set_u8(h, "disp", s_settings.display_flags);
-    nvs_set_u8(h, "face", s_settings.face_mask);
-    nvs_set_u8(h, "oled_a", s_settings.oled_addr);
-    nvs_set_i8(h, "oled_s", s_settings.oled_sda);
-    nvs_set_i8(h, "oled_c", s_settings.oled_scl);
-    nvs_set_u8(h, "acount", s_settings.account_count);
-    nvs_set_blob(h, "accs", s_settings.accounts, sizeof(s_settings.accounts));
+#define NVS_WRITE(expr)                                                       \
+    do {                                                                      \
+        esp_err_t _e = (expr);                                                \
+        if (_e != ESP_OK) {                                                   \
+            ESP_LOGE(TAG, "NVS write failed (%s): %s", #expr,                 \
+                     esp_err_to_name(_e));                                    \
+            nvs_close(h);                                                     \
+            return false;                                                     \
+        }                                                                     \
+    } while (0)
+    NVS_WRITE(nvs_set_str(h, "ssid", cfg->ssid));
+    NVS_WRITE(nvs_set_str(h, "pass", cfg->pass));
+    NVS_WRITE(nvs_set_u32(h, "refresh", cfg->refresh_sec));
+    NVS_WRITE(nvs_set_u16(h, "rotate", cfg->rotate_sec));
+    NVS_WRITE(nvs_set_u8(h, "lang", cfg->lang));
+    NVS_WRITE(nvs_set_u8(h, "ledm", cfg->led_mode));
+    NVS_WRITE(nvs_set_u8(h, "ledbr", cfg->led_brightness));
+    NVS_WRITE(nvs_set_u8(h, "scr_c", cfg->screen_contrast));
+    NVS_WRITE(nvs_set_u16(h, "clk_to", cfg->clock_timeout_sec));
+    NVS_WRITE(nvs_set_u8(h, "stby", cfg->standby_mode));
+    NVS_WRITE(nvs_set_u16(h, "scr_to", cfg->screen_timeout_sec));
+    NVS_WRITE(nvs_set_i8(h, "tz", cfg->tz_offset));
+    NVS_WRITE(nvs_set_u8(h, "disp", cfg->display_flags));
+    NVS_WRITE(nvs_set_u8(h, "face", cfg->face_mask));
+    NVS_WRITE(nvs_set_u8(h, "oled_a", cfg->oled_addr));
+    NVS_WRITE(nvs_set_i8(h, "oled_s", cfg->oled_sda));
+    NVS_WRITE(nvs_set_i8(h, "oled_c", cfg->oled_scl));
+    NVS_WRITE(nvs_set_u8(h, "acount", cfg->account_count));
+    NVS_WRITE(nvs_set_blob(h, "accs", cfg->accounts, sizeof(cfg->accounts)));
     // drop legacy key once accounts are stored
-    nvs_erase_key(h, "key");
+    esp_err_t kerr = nvs_erase_key(h, "key");
+    if (kerr != ESP_OK && kerr != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGE(TAG, "NVS erase legacy key failed: %s", esp_err_to_name(kerr));
+        nvs_close(h);
+        return false;
+    }
+#undef NVS_WRITE
     esp_err_t err = nvs_commit(h);
     nvs_close(h);
-    return err == ESP_OK;
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS commit failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    return true;
 }
 
 void settings_init(void)
@@ -206,15 +239,16 @@ void settings_get(settings_t *out)
 bool settings_set(const settings_t *in)
 {
     if (!s_mtx) {
+        if (!save_locked(in)) return false;
         s_settings = *in;
-        return save_locked();
+        return true;
     }
     xSemaphoreTake(s_mtx, portMAX_DELAY);
-    s_settings = *in;
-    bool ok = save_locked();
+    bool ok = save_locked(in);
+    if (ok) s_settings = *in;
     xSemaphoreGive(s_mtx);
     ESP_LOGI(TAG, "saved ssid='%s' refresh=%lu rotate=%u lang=%u accounts=%u ok=%d",
-             s_settings.ssid, (unsigned long)s_settings.refresh_sec,
-             s_settings.rotate_sec, s_settings.lang, s_settings.account_count, ok);
+             in->ssid, (unsigned long)in->refresh_sec,
+             in->rotate_sec, in->lang, in->account_count, ok);
     return ok;
 }

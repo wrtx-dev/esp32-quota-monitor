@@ -19,7 +19,7 @@
 // before the main loop (takes a few milliseconds).
 void touch_init(void);
 
-// Scans both pads. Call every ~10 ms. Returns a bitmask of pads that were
+// Scans both pads. Call every ~20 ms. Returns a bitmask of pads that were
 // newly pressed (debounced), using TOUCH_PAD_LEFT / TOUCH_PAD_RIGHT.
 uint8_t touch_scan(void);
 
