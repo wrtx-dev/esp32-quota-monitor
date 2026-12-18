@@ -129,10 +129,18 @@ uint8_t touch_scan(void)
             if (p->count >= TOUCH_DEBOUNCE_SCANS && !p->held) {
                 p->held = true;
                 pressed |= (uint8_t)(1u << i);
+                ESP_LOGI(TAG, "pad %d press: d=%lu base=%lu th=%lu",
+                         i, (unsigned long)d, (unsigned long)p->baseline,
+                         (unsigned long)p->threshold);
             }
         } else {
             if (p->count > 0) p->count--;
-            if (p->count == 0) p->held = false;
+            if (p->count == 0 && p->held) {
+                p->held = false;
+                ESP_LOGI(TAG, "pad %d release: d=%lu base=%lu th=%lu",
+                         i, (unsigned long)d, (unsigned long)p->baseline,
+                         (unsigned long)p->threshold);
+            }
         }
     }
     return pressed;

@@ -1156,6 +1156,8 @@ static void monitor_loop(void)
             page = (uint8_t)((page + 1) % tp);
             animate_next = true;
             last_render = 0;
+            ESP_LOGI(TAG, "auto rotate: page %u/%u (rotate=%u s)",
+                     (unsigned)(page + 1), (unsigned)tp, (unsigned)rot_sec);
         }
 
         // Network fetching runs in fetch_task; this loop only renders the
