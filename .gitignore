@@ -64,6 +64,9 @@ env/
 # Local agent skills (project-local, not tracked)
 .agents/
 
+# Local hardware design workspace (not tracked)
+hardware/
+
 # Language Servers
 .clangd/
 .ccls-cache/
