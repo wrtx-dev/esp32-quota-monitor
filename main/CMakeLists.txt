@@ -9,6 +9,7 @@ idf_component_register(
         "provision.c"
         "ui.c"
         "face.c"
+        "touch.c"
         "web.c"
     INCLUDE_DIRS "."
     EMBED_TXTFILES
@@ -27,6 +28,7 @@ idf_component_register(
         esp_driver_rmt
         esp_driver_gpio
         esp_timer
+        esp_hw_support
         esp_partition
         json
         mbedtls

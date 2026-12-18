@@ -35,8 +35,8 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `main/main.c` | 入口、WiFi 连接/配网流程、按键、LED 模式输出、页面表与轮换（滑动动画）、历史样本与预测、待机时钟/息屏、独立 fetch 任务（逐账号抓取，结果互斥锁快照） |
-| `main/config.h` | 管脚、AP 名称前缀/密码、数据端点、默认值与上下限 |
+| `main/main.c` | 入口、WiFi 连接/配网流程、按键/触摸事件、LED 模式输出、页面表与轮换（滑动动画）、历史样本与预测、待机时钟/息屏、独立 fetch 任务（逐账号抓取，结果互斥锁快照） |
+| `main/config.h` | 管脚（含 PCB2 触摸焊盘 GPIO0/1）、AP 名称前缀/密码、数据端点、默认值与上下限 |
 | `main/settings.c/.h` | NVS 配置（WiFi、刷新/轮换间隔、语言、LED、最多 6 个账号），互斥快照存取 |
 | `main/display.c/.h` | SSD1306 I2C 驱动（含开关屏/对比度；地址与 SDA/SCL 引脚由 `display_init(addr, sda, scl)` 传入，来自设置）、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
 | `main/fonts_data.c/.h` | **生成文件**：等宽字体数据（8×8 英文单元 + 16×16 中文子集，不要手改） |
@@ -44,6 +44,7 @@
 | `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |
 | `main/ui.c/.h` | OLED 各页面：标题条、汇总页、OpenCode 页、限额用尽页、DeepSeek 页、趋势页（sparkline+预测）、待机时钟、错误页、消息页、配网页 |
 | `main/face.c/.h` | 待机表情程序化渲染器：6 种情绪 + 随机动作，128×64 1bpp，纯自有绘制（禁止引入 RoboEyes 等第三方眼库） |
+| `main/touch.c/.h` | PCB2 触摸焊盘软件 RC 电容检测（TP1=GPIO0、TP2=GPIO1；ESP32-C3 无硬件触摸外设，内部上拉充电时间测量 + 基线校准/去抖） |
 | `main/provision.c/.h` | 烧录配置导入：读取 `provision` 分区（`OCPV` 头 + JSON + CRC32）→ `settings_set()` 写入 NVS → 擦除分区 |
 | `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`）、Captive DNS、账号结果快照 |
 | `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
@@ -59,7 +60,7 @@
 - ESP32-C3 约 400KB SRAM：避免大缓冲/大栈；主任务栈 12KB，独立 fetch 任务栈 12KB（TLS 握手在 fetch 任务中进行）。
 
 ### 并发与状态
-- 主任务负责 OLED、LED、按键和页面轮换；网络抓取在独立 fetch 任务；httpd/DNS 运行在独立任务。结果与历史由 `s_data_lock` 互斥锁保护，主任务通过版本号快照（`s_data_version`）按需同步。
+- 主任务负责 OLED、LED、按键、触摸扫描和页面轮换；网络抓取在独立 fetch 任务；httpd/DNS 运行在独立任务。结果与历史由 `s_data_lock` 互斥锁保护，主任务通过版本号快照（`s_data_version`）按需同步。
 - 共享配置只能通过 `settings_get()` / `settings_set()` 快照访问，不要直接读写内部变量。
 - `/status` 的账号结果通过 `web_update_account()` / `web_reset_accounts()` 维护；网页改配置后置一次性标志，主循环通过 `web_consume_config_changed()` 消费。
 - 配置变更处理：仅当账号列表或刷新间隔变化时才重置抓取周期；语言、轮换间隔、LED 变更就地生效，不重置已抓取结果。
@@ -124,6 +125,7 @@
 
 ### 按键与轮换（`main.c`）
 - 短按（多账号）：切到下一页 + 滑动动画 + 暂停自动轮播，最后一次按键 30 秒后自动恢复轮播；单账号：立即触发刷新周期。
+- 触摸焊盘（PCB2）：`touch_scan()` 每主循环扫描；TP1（左，GPIO0）多页时上一页、TP2（右，GPIO1）下一页，暂停轮播 30 秒；单页任一焊盘立即刷新；同时触摸两焊盘立即刷新；待机/息屏时仅唤醒不翻页；长按配网仍由 BOOT 承担。触摸检测是软件 RC 充电时间测量（内部上拉 + 基线校准/去抖），阈值在 `touch.c` 顶部常量。
 - 长按 3 秒：断开 STA、进入 APSTA 配网（DNS + 配网页），10 分钟无操作重启。
 
 ## 修改后验证

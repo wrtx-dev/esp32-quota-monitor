@@ -25,6 +25,7 @@
 #include "usage.h"
 #include "ui.h"
 #include "face.h"
+#include "touch.h"
 #include "web.h"
 #include "provision.h"
 
@@ -896,9 +897,10 @@ static void monitor_loop(void)
         }
 
         btn_event_t btn = button_poll();
+        uint8_t touch_pressed = touch_scan();
         bool was_page = (disp == DISP_PAGE);
 
-        if (btn != BTN_NONE) last_input = now;
+        if (btn != BTN_NONE || touch_pressed) last_input = now;
 
         if (btn == BTN_LONG) {
             ESP_LOGI(TAG, "long press: switching to provisioning portal");
@@ -924,6 +926,32 @@ static void monitor_loop(void)
                 last_render = 0;
             } else {
                 ESP_LOGI(TAG, "short press: refresh now");
+                fetch_request_refresh();
+            }
+        } else if (touch_pressed) {
+            if (!was_page) {
+                // Waking from clock / screen off only: no page change.
+                last_render = 0;
+                animate_next = false;
+            } else if (tp > 1) {
+                bool left = (touch_pressed & TOUCH_PAD_LEFT) != 0;
+                bool right = (touch_pressed & TOUCH_PAD_RIGHT) != 0;
+                if (left && right) {
+                    ESP_LOGI(TAG, "both touch pads: refresh now");
+                    fetch_request_refresh();
+                } else {
+                    if (left) page = (uint8_t)((page + tp - 1) % tp);
+                    else page = (uint8_t)((page + 1) % tp);
+                    ESP_LOGI(TAG, "touch %s: page %u/%u, auto rotation paused",
+                             left ? "left" : "right", (unsigned)(page + 1), (unsigned)tp);
+                    last_rotate = now;
+                    auto_paused = true;
+                    last_manual = now;
+                    animate_next = true;
+                    last_render = 0;
+                }
+            } else {
+                ESP_LOGI(TAG, "touch pad: refresh now");
                 fetch_request_refresh();
             }
         }
@@ -1075,6 +1103,7 @@ void app_main(void)
 
     led_init();
     button_init();
+    touch_init();
 
     settings_init();
 

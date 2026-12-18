@@ -395,7 +395,7 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.5.1</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.5.2</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -424,7 +424,7 @@ ZH_HOME = dict(
             <div><label for="cfgOledSda">SDA 引脚（GPIO）</label><input type="number" id="cfgOledSda" min="0" max="21" step="1" placeholder="4"></div>
             <div><label for="cfgOledScl">SCL 引脚（GPIO）</label><input type="number" id="cfgOledScl" min="0" max="21" step="1" placeholder="5"></div>
           </div>
-          <p class="hint">VCC 接 3V3、GND 接 GND，无需配置。可用引脚 GPIO0–10、GPIO20–21（避免使用 BOOT=GPIO9、板载 LED=GPIO10）；地址范围 0x08–0x77。</p>
+          <p class="hint">VCC 接 3V3、GND 接 GND，无需配置。可用引脚 GPIO0–10、GPIO20–21（避免使用 BOOT=GPIO9、板载 LED=GPIO10；PCB2 触摸焊盘占用 GPIO0/GPIO1，使用触摸面板时请勿把 I2C 改到这两个引脚）；地址范围 0x08–0x77。</p>
           <h3>设备设置</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">界面语言</label><select id="cfgLang"><option value="">默认（中文）</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -512,7 +512,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       <figure class="wiring-figure">
         ''' + SVG + '''
       </figure>
-      <p class="hint">板子左列焊盘自上而下为 1–9（5V、GND、3V3、GPIO0~GPIO5），右列自上而下为 18–10（GPIO21、GPIO20、GPIO19、GPIO18、GPIO10、GPIO9、GPIO8、GPIO7、GPIO6），与官方引脚图一致；彩色焊盘为本项目接线用到的引脚。引脚顺序参考 Waveshare 官方文档：<a href="https://docs.waveshare.com/ESP32-C3-Zero" rel="noopener" target="_blank">docs.waveshare.com/ESP32-C3-Zero</a>。</p>
+      <p class="hint">板子左列焊盘自上而下为 1–9（5V、GND、3V3、GPIO0~GPIO5），右列自上而下为 18–10（GPIO21、GPIO20、GPIO19、GPIO18、GPIO10、GPIO9、GPIO8、GPIO7、GPIO6），与官方引脚图一致；彩色焊盘为本项目接线用到的引脚。引脚顺序参考 Waveshare 官方文档：<a href="https://docs.waveshare.com/ESP32-C3-Zero" rel="noopener" target="_blank">docs.waveshare.com/ESP32-C3-Zero</a>。选购屏幕前请先看<a href="#oled-guide">OLED 屏幕选购指南</a>。</p>
 
       <div class="table-wrap">
         <table class="pin-table">
@@ -541,6 +541,30 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       <div class="notice warn">注意：OLED 模块只能使用 3.3V 供电；I2C 连线尽量短（≤ 20 cm）。若屏幕无显示，先检查 3V3/GND 与 SDA/SCL 是否接反或虚接；排针需自行焊接（ESP32-C3-Zero-M 为预焊排针版本）。</div>
     </section>
 
+
+    <section class="card" id="oled-guide">
+      <h2>OLED 屏幕选购指南</h2>
+      <p class="hint">本项目只使用 <strong>0.96 英寸、128×64、SSD1306 控制器、4 针 I2C（IIC）</strong> 的 OLED 模块。购买前按下面清单核对，可避免买错或不显示。</p>
+      <div class="table-wrap">
+        <table class="pin-table">
+          <thead>
+            <tr><th>项目</th><th>要求</th><th>说明 / 避坑</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>尺寸 / 分辨率</td><td>0.96"、128×64</td><td>不要买 0.91" 128×32（分辨率不同）、1.3" SH1106（控制器/显存偏移不同）或 1.54" 等其它尺寸；0.96" 标准模块 PCB 约 27.3×27.8 mm</td></tr>
+            <tr><td>驱动芯片</td><td>SSD1306</td><td>商品页或模块背面确认 <strong>SSD1306</strong>；SH1106 / SSD1309 等与本固件默认初始化不兼容</td></tr>
+            <tr><td>接口 / 针数</td><td>4 pin I2C（IIC），2.54 mm 排针</td><td>不要买 7 pin SPI 版本（引脚定义不同，本固件不支持）；6 pin 模块也不是本项目的 4P 直插接口</td></tr>
+            <tr><td>供电</td><td>3.3V 可用</td><td>模块标 3.3–5V 通常可用 3V3；本机 VCC 固定接 3V3，信号脚不能接 5V，切勿反接电源</td></tr>
+            <tr><td>I2C 地址</td><td>0x3C（或可改）</td><td>多数模块 0x3C，少数 0x3D（背面电阻/跳线可选）；设备网页和烧录配置可改 OLED 地址（0x08–0x77），需与模块实际一致</td></tr>
+            <tr><td>引脚顺序</td><td>以模块丝印为准</td><td>常见 <code>GND / VCC / SCL / SDA</code> 与 <code>VCC / GND / SCL / SDA</code> 两种，<strong>不要凭颜色或记忆盲插</strong>；必须核对模块丝印与转接板 J3 丝印 1 脚对齐。PCB1 的 J3 为 GND/VCC/SCL/SDA；PCB2 因 OLED 旋转 180° 安装，J3 板面丝印从左到右为 SDA/SCL/VCC/GND，模块自身引脚顺序仍按模块丝印</td></tr>
+            <tr><td>I2C 上拉</td><td>模块自带 4.7k–10k 上拉</td><td>常见模块已在 SDA/SCL 与 VCC 间集成上拉；若屏幕不亮/模块无上拉，在 SDA、SCL 与 3V3 间各加 4.7 kΩ；I2C 连线尽量 ≤ 20 cm</td></tr>
+            <tr><td>排针 / 安装</td><td>2.54 mm 4P 直排针</td><td>排针焊在 OLED 背面（朝排母方向）；PCB2 竖直安装后屏幕高约 27.8 mm，注意外壳/摆放空间与 90° 弯针排母高度；预焊排针模块需确认方向与长度</td></tr>
+            <tr><td>显示颜色</td><td>单色白/蓝 或 黄蓝双色</td><td>同为 128×64 SSD1306 4P I2C 即可；黄蓝双色为分区配色，不影响固件显示内容，建议选对比度高的白色/蓝色</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">PCB2 触摸焊盘使用 GPIO0/GPIO1；若自定义 OLED SDA/SCL，<strong>不要把 I2C 改到 GPIO0/GPIO1</strong>（会与触摸焊盘冲突），并避开 BOOT=GPIO9、板载 LED=GPIO10。OLED 模块一般自带 I2C 上拉；若你的模块没有，需自行补 4.7 kΩ。</p>
+    </section>
     <section class="card">
       <h2>关于本固件</h2>
       <div class="feature-grid">
@@ -550,6 +574,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
         <div class="feature"><strong>待机时钟 / 表情</strong><span>空闲进入待机时钟或 Mochi 风格动态表情，可轮播与自动息屏。</span></div>
         <div class="feature"><strong>WiFi 配网 + 网页设置</strong><span>Captive Portal 配网，局域网页面配置账号、LED、屏幕与刷新间隔。</span></div>
         <div class="feature"><strong>板载 RGB LED</strong><span>状态指示 / 关闭 / 红绿常亮 / 多色闪烁，网页可切换。</span></div>
+        <div class="feature"><strong>触摸焊盘（PCB2）</strong><span>两个裸铜触摸焊盘（GPIO0/GPIO1）支持左右翻页、单页刷新与待机唤醒。</span></div>
       </div>
       <p class="hint">浏览器兼容、烧录失败排查与隐私说明见<a href="/faq/">常见问题</a>。</p>
     </section>
@@ -565,7 +590,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.5.1",
+                "softwareVersion": "1.5.2",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -589,7 +614,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
 
 ZH_FAQ = dict(
     title="常见问题 — ESP32-C3 在线烧录（浏览器支持 / 烧录失败 / 隐私） | __SITE_HOST__",
-    desc="ESP32-C3 在线烧录常见问题：支持哪些浏览器（Chrome、Edge、Firefox）、找不到串口怎么办、烧录会否清空配置、支持哪些芯片、如何离线烧录以及站点会记录哪些匿名信息。",
+    desc="ESP32-C3 在线烧录常见问题：支持哪些浏览器（Chrome、Edge、Firefox）、找不到串口怎么办、烧录会否清空配置、支持哪些芯片、如何选购 0.96 英寸 OLED 屏幕、如何离线烧录以及站点会记录哪些匿名信息。",
     keywords="ESP32-C3 烧录失败, Web Serial 浏览器支持, Firefox Web Serial, esptool 离线烧录, ESP32-C3 串口找不到",
     body='''  <section class="hero page-hero">
     <div class="container">
@@ -622,6 +647,10 @@ ZH_FAQ = dict(
         <p>可以。在<a href="/#download">首页「下载固件」</a>获取合并固件 .bin，之后可用 <code>python -m esptool --chip esp32c3 write_flash 0x0 esp32-quota-monitor.bin</code> 或 ESP-IDF 在本地烧录。</p>
       </details>
       <details>
+        <summary>如何选购 0.96 英寸 OLED 屏幕？</summary>
+        <p>必须选择 <strong>0.96 英寸、128×64、SSD1306 控制器、4 针 I2C（IIC）</strong> 模块（PCB 约 27.3×27.8 mm）。不要买 0.91 英寸 128×32、1.3 英寸 SH1106 或 7 针 SPI 版本。购买前核对模块丝印引脚顺序（常见 GND/VCC/SCL/SDA 或 VCC/GND/SCL/SDA），必须与转接板 J3 的 1 脚对齐；模块一般自带 4.7k–10k I2C 上拉，若没有需在 SDA/SCL 与 3V3 间各加 4.7 kΩ。完整清单见<a href="/#oled-guide">OLED 屏幕选购指南</a>。</p>
+      </details>
+      <details>
         <summary>站点会记录哪些信息？</summary>
         <p>仅记录匿名统计：访问页面、下载固件与烧录成功/失败的时间、国家/地区、浏览器标识及 IP 的加盐哈希，不保存原始 IP 地址。在线烧录页填写的 WiFi、API Key 等配置只在浏览器本地打包并直接写入 USB 设备，不会发送到本站或任何服务器（服务器只收到烧录成功/失败状态）。统计信息仅在站长后台查看，不在公开页面展示。</p>
       </details>
@@ -638,6 +667,7 @@ ZH_FAQ = dict(
                     {"@type": "Question", "name": "找不到串口或连接失败怎么办？", "acceptedAnswer": {"@type": "Answer", "text": "请使用支持数据传输的 USB-C 数据线，关闭占用串口的串口监视器，按住开发板 BOOT 键后重新插拔，再重试并选择对应串口。"}},
                     {"@type": "Question", "name": "支持哪些芯片和开发板？", "acceptedAnswer": {"@type": "Answer", "text": "固件面向 ESP32-C3（4MB Flash），例如 Waveshare ESP32-C3 Zero；Flash 模式为 DIO、80MHz。"}},
                     {"@type": "Question", "name": "可以下载固件离线烧录吗？", "acceptedAnswer": {"@type": "Answer", "text": "可以。首页「下载固件」提供合并固件 .bin，下载后可用 esptool.py --chip esp32c3 write_flash 0x0 或 ESP-IDF 本地烧录。"}},
+                    {"@type": "Question", "name": "如何选购 0.96 英寸 OLED 屏幕？", "acceptedAnswer": {"@type": "Answer", "text": "选择 0.96 英寸 128×64、SSD1306 控制器、4 针 I2C 模块（约 27.3×27.8 mm）；不要买 0.91 英寸 128×32、1.3 英寸 SH1106 或 7 针 SPI 版本。核对模块丝印引脚顺序与转接板 J3 的 1 脚对齐；模块通常自带 4.7k–10k I2C 上拉，否则在 SDA/SCL 与 3V3 间各加 4.7 kΩ；默认地址 0x3C（部分 0x3D 可配置）。"}},
                     {"@type": "Question", "name": "站点会记录哪些信息？", "acceptedAnswer": {"@type": "Answer", "text": "仅记录匿名统计：访问页面、下载固件与烧录成功/失败的时间、国家/地区、浏览器标识及 IP 的加盐哈希，不保存原始 IP 地址。在线烧录时填写的 WiFi/API Key 配置只在浏览器本地生成并直接写入 USB 设备，不会发送到服务器；统计仅在站长后台查看。"}},
                 ],
             },
@@ -748,7 +778,7 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.5.1</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.5.2</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
@@ -778,7 +808,7 @@ EN_HOME = dict(
             <div><label for="cfgOledSda">SDA pin (GPIO)</label><input type="number" id="cfgOledSda" min="0" max="21" step="1" placeholder="4"></div>
             <div><label for="cfgOledScl">SCL pin (GPIO)</label><input type="number" id="cfgOledScl" min="0" max="21" step="1" placeholder="5"></div>
           </div>
-          <p class="hint">VCC goes to 3V3 and GND to GND — nothing to configure here. Usable pins: GPIO0–10, GPIO20–21 (avoid BOOT=GPIO9 and onboard LED=GPIO10); address range 0x08–0x77.</p>
+          <p class="hint">VCC goes to 3V3 and GND to GND — nothing to configure here. Usable pins: GPIO0–10, GPIO20–21 (avoid BOOT=GPIO9 and onboard LED=GPIO10; PCB2 touch pads use GPIO0/GPIO1, so do not move I2C there on the touch panel); address range 0x08–0x77.</p>
           <h3>Device settings</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">Language</label><select id="cfgLang"><option value="">Default (Chinese)</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -866,7 +896,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       <figure class="wiring-figure">
         ''' + SVG + '''
       </figure>
-      <p class="hint">Left-side pads (top to bottom) are 1–9: 5V, GND, 3V3, GPIO0–GPIO5. Right-side pads (top to bottom) are 18–10: GPIO21, GPIO20, GPIO19, GPIO18, GPIO10, GPIO9, GPIO8, GPIO7, GPIO6 — matching the official pinout. Coloured pads are the pins used by this project. Reference: <a href="https://docs.waveshare.com/ESP32-C3-Zero" rel="noopener" target="_blank">docs.waveshare.com/ESP32-C3-Zero</a>.</p>
+      <p class="hint">Left-side pads (top to bottom) are 1–9: 5V, GND, 3V3, GPIO0–GPIO5. Right-side pads (top to bottom) are 18–10: GPIO21, GPIO20, GPIO19, GPIO18, GPIO10, GPIO9, GPIO8, GPIO7, GPIO6 — matching the official pinout. Coloured pads are the pins used by this project. Reference: <a href="https://docs.waveshare.com/ESP32-C3-Zero" rel="noopener" target="_blank">docs.waveshare.com/ESP32-C3-Zero</a>. See the <a href="#oled-guide">OLED display buying guide</a> before ordering a screen.</p>
 
       <div class="table-wrap">
         <table class="pin-table">
@@ -895,6 +925,30 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       <div class="notice warn">Note: the OLED module is 3.3V only, and I2C wires should stay short (≤ 20 cm). If the display stays dark, re-check 3V3/GND and SDA/SCL for swapped or loose wires. Pin headers must be soldered (ESP32-C3-Zero-M comes with pre-soldered headers).</div>
     </section>
 
+
+    <section class="card" id="oled-guide">
+      <h2>OLED display buying guide</h2>
+      <p class="hint">This project only uses <strong>0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)</strong> OLED modules. Check the list below before buying to avoid incompatible or non-working parts.</p>
+      <div class="table-wrap">
+        <table class="pin-table">
+          <thead>
+            <tr><th>Item</th><th>Requirement</th><th>Notes / pitfalls</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Size / resolution</td><td>0.96", 128×64</td><td>Do not buy 0.91" 128×32 (different resolution), 1.3" SH1106 (different controller/offset) or other sizes such as 1.54"; typical 0.96" module PCB is about 27.3×27.8 mm</td></tr>
+            <tr><td>Controller</td><td>SSD1306</td><td>Confirm <strong>SSD1306</strong> on the listing or module back; SH1106 / SSD1309 and similar are not compatible with the firmware's default init</td></tr>
+            <tr><td>Interface / pins</td><td>4-pin I2C (IIC), 2.54 mm header</td><td>Do not buy 7-pin SPI modules (different pinout, not supported); 6-pin modules are not the 4P direct-plug interface</td></tr>
+            <tr><td>Supply</td><td>3.3V capable</td><td>Modules rated 3.3–5V normally work at 3V3; this project ties VCC to 3V3, never feed 5V into signal pins, and never reverse polarity</td></tr>
+            <tr><td>I2C address</td><td>0x3C (or configurable)</td><td>Most modules are 0x3C, some are 0x3D (back resistor/jumper); the device LAN page and flash-time provision form can change the OLED address (0x08–0x77) — match the module</td></tr>
+            <tr><td>Pin order</td><td>Follow the module silkscreen</td><td>Common orders are <code>GND / VCC / SCL / SDA</code> and <code>VCC / GND / SCL / SDA</code> — <strong>never plug in by wire colour or memory</strong>. Match module silkscreen to adapter J3 pin 1. PCB1 J3 is GND/VCC/SCL/SDA; PCB2 mounts the OLED rotated 180°, so its J3 silkscreen reads SDA/SCL/VCC/GND left to right while the module's own order still follows its silkscreen</td></tr>
+            <tr><td>I2C pull-ups</td><td>Onboard 4.7k–10k typically</td><td>Most modules include pull-ups from SDA/SCL to VCC; if the display stays dark or your module lacks them, add 4.7 kΩ from SDA and SCL to 3V3; keep I2C wires ≤ 20 cm</td></tr>
+            <tr><td>Header / mounting</td><td>2.54 mm 4P straight header</td><td>Solder the header on the OLED back facing the socket; on PCB2 the vertical screen rises about 27.8 mm above the board — check enclosure/desk clearance and the 90° right-angle socket height; pre-soldered modules need the right pin direction/length</td></tr>
+            <tr><td>Colour</td><td>Monochrome white/blue or yellow/blue</td><td>Any SSD1306 128×64 4P I2C module works; yellow/blue modules just have a split colour zone and do not change displayed content; high-contrast white/blue is recommended</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">PCB2 touch pads use GPIO0/GPIO1; if you customise OLED SDA/SCL, <strong>do not move I2C to GPIO0/GPIO1</strong> (it conflicts with the touch pads), and avoid BOOT=GPIO9 and onboard LED=GPIO10. OLED modules normally include I2C pull-ups; add 4.7 kΩ yourself if yours does not.</p>
+    </section>
     <section class="card">
       <h2>About the firmware</h2>
       <div class="feature-grid">
@@ -904,6 +958,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
         <div class="feature"><strong>Standby clock / mascot</strong><span>Idle clock or lively animated mascot face, selectable rotation and screen-off.</span></div>
         <div class="feature"><strong>WiFi setup + web UI</strong><span>Captive portal provisioning; configure accounts, LED, screen and intervals on your LAN.</span></div>
         <div class="feature"><strong>Onboard RGB LED</strong><span>Status / off / steady red / steady green / multi-colour blink modes.</span></div>
+        <div class="feature"><strong>Touch pads (PCB2)</strong><span>Two bare copper pads (GPIO0/GPIO1) for previous/next page, single-page refresh and standby wake.</span></div>
       </div>
       <p class="hint">Browser support, flashing troubleshooting and privacy notes are in the <a href="/en/faq/">FAQ</a>.</p>
     </section>
@@ -919,7 +974,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.5.1",
+                "softwareVersion": "1.5.2",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -943,7 +998,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
 
 EN_FAQ = dict(
     title="FAQ — ESP32-C3 Web Flasher (Browser Support / Troubleshooting / Privacy) | __SITE_HOST__",
-    desc="Frequently asked questions about the ESP32-C3 web flasher: supported browsers (Chrome, Edge, Firefox), serial port troubleshooting, whether flashing erases settings, offline flashing and the anonymous statistics recorded.",
+    desc="Frequently asked questions about the ESP32-C3 web flasher: supported browsers (Chrome, Edge, Firefox), serial port troubleshooting, whether flashing erases settings, how to choose a 0.96-inch OLED display, offline flashing and the anonymous statistics recorded.",
     keywords="ESP32-C3 flash failed, Web Serial browser support, Firefox Web Serial, esptool offline flash, ESP32-C3 serial port not found",
     body='''  <section class="hero page-hero">
     <div class="container">
@@ -976,6 +1031,10 @@ EN_FAQ = dict(
         <p>Yes. Get the merged .bin from <a href="/en/#download">the download section</a> and run <code>python -m esptool --chip esp32c3 write_flash 0x0 esp32-quota-monitor.bin</code>, or use ESP-IDF.</p>
       </details>
       <details>
+        <summary>How do I choose a 0.96-inch OLED display?</summary>
+        <p>Use a <strong>0.96-inch, 128×64, SSD1306, 4-pin I2C (IIC)</strong> module (PCB about 27.3×27.8 mm). Do not buy 0.91-inch 128×32, 1.3-inch SH1106 or 7-pin SPI versions. Check the module silkscreen pin order (common orders: GND/VCC/SCL/SDA or VCC/GND/SCL/SDA) and align pin 1 with the adapter J3 marking; modules normally include 4.7k–10k I2C pull-ups, otherwise add 4.7 kΩ from SDA/SCL to 3V3. See the <a href="/en/#oled-guide">OLED display buying guide</a> for the full checklist.</p>
+      </details>
+      <details>
         <summary>What information does the site record?</summary>
         <p>Anonymous statistics only: page views, download events and flash success/failure with time, country, browser identifier and a salted hash of the IP. Raw IP addresses are never stored. WiFi and API keys entered on the flash page are packed in your browser and written straight to the USB device — they are never sent to this site or any server (only the flash success/failure status is reported). The statistics are visible only in the site owner's admin backend.</p>
       </details>
@@ -992,6 +1051,7 @@ EN_FAQ = dict(
                     {"@type": "Question", "name": "No serial port shows up or connecting fails — what now?", "acceptedAnswer": {"@type": "Answer", "text": "Use a USB-C cable that supports data, close any serial monitor holding the port, hold the BOOT button while re-plugging the board to enter download mode, then retry and pick the right port."}},
                     {"@type": "Question", "name": "Which chips and boards are supported?", "acceptedAnswer": {"@type": "Answer", "text": "The firmware targets ESP32-C3 with 4MB flash (e.g. Waveshare ESP32-C3 Zero); flash mode DIO at 80MHz, written at address 0x0."}},
                     {"@type": "Question", "name": "Can I download the firmware and flash it locally?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. A merged .bin is available in the download section and can be written with esptool.py --chip esp32c3 write_flash 0x0 or with ESP-IDF."}},
+                    {"@type": "Question", "name": "How do I choose a 0.96-inch OLED display?", "acceptedAnswer": {"@type": "Answer", "text": "Use a 0.96-inch 128×64 SSD1306 4-pin I2C module (PCB about 27.3×27.8 mm). Avoid 0.91-inch 128×32, 1.3-inch SH1106 and 7-pin SPI versions. Match the module silkscreen pin order to adapter J3 pin 1; modules usually include 4.7k–10k I2C pull-ups, otherwise add 4.7 kΩ from SDA/SCL to 3V3; default address is 0x3C (some 0x3D, configurable)."}},
                     {"@type": "Question", "name": "What information does the site record?", "acceptedAnswer": {"@type": "Answer", "text": "Only anonymous statistics: page views, download events and flash success/failure with time, country, browser identifier and a salted hash of the IP. Raw IP addresses are never stored. WiFi and API keys entered on the flash page are packed in the browser and written directly to the USB device, never sent to any server; statistics are visible only in the site owner's admin backend."}},
                 ],
             },

@@ -5,6 +5,9 @@
 #define PIN_I2C_SCL 5
 #define PIN_NEOPIXEL 10
 #define PIN_BOOT 9
+// PCB2 exposed-copper touch pads: TP1 -> GPIO0, TP2 -> GPIO1
+#define PIN_TOUCH_LEFT 0
+#define PIN_TOUCH_RIGHT 1
 
 // SSD1306 OLED defaults (configurable via settings / flash-time provisioning)
 #define OLED_I2C_ADDR 0x3C
@@ -33,4 +36,4 @@
 
 // Application info
 #define APP_NAME "OpenCode Monitor"
-#define APP_VERSION "1.5.1"
+#define APP_VERSION "1.5.2"

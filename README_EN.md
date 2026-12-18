@@ -27,6 +27,25 @@ Pinout (same wiring as the Arduino robot-eyes board):
 | OLED SSD1306 128×64 | I2C: SDA = GPIO4, SCL = GPIO5, address 0x3C | 400 kHz |
 | WS2812 RGB LED | GPIO10 | RMT driven, status indicator |
 | BOOT button | GPIO9 (active low, internal pull-up) | short press: next page / refresh, hold 3 s: setup mode |
+| Touch pads (PCB2, optional) | TP1/left = GPIO0, TP2/right = GPIO1 | Bare copper pads, software RC capacitive sensing; left/right tap page change or refresh, wake from standby |
+
+## OLED display buying guide
+
+This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)** OLED modules. Check the list below before buying to avoid incompatible or non-working parts:
+
+| Item | Requirement | Notes / pitfalls |
+| --- | --- | --- |
+| Size / resolution | 0.96", 128×64 | Do not buy 0.91" 128×32 (different resolution), 1.3" SH1106 (different controller/offset) or other sizes such as 1.54"; typical 0.96" module PCB is about 27.3×27.8 mm |
+| Controller | SSD1306 | Confirm **SSD1306** on the listing or module back; SH1106 / SSD1309 and similar are not compatible with the firmware's default init |
+| Interface / pins | 4-pin I2C (IIC), 2.54 mm header | Do not buy 7-pin SPI modules (different pinout, not supported); 6-pin modules are not the 4P direct-plug interface |
+| Supply | 3.3V capable | Modules rated 3.3–5V normally work at 3V3; this project ties VCC to 3V3, never feed 5V into signal pins, and never reverse polarity |
+| I2C address | 0x3C (or configurable) | Most modules are 0x3C, some are 0x3D (back resistor/jumper); the device LAN page and flash-time provision form can change the OLED address (0x08–0x77) — match the module |
+| Pin order | Follow the module silkscreen | Common orders are `GND / VCC / SCL / SDA` and `VCC / GND / SCL / SDA` — **never plug in by wire colour or memory**. Match module silkscreen to adapter J3 pin 1. PCB1 J3 is GND/VCC/SCL/SDA; PCB2 mounts the OLED rotated 180°, so its J3 silkscreen reads SDA/SCL/VCC/GND left to right while the module's own order still follows its silkscreen |
+| I2C pull-ups | Onboard 4.7k–10k typically | Most modules include pull-ups from SDA/SCL to VCC; if the display stays dark or your module lacks them, add 4.7 kΩ from SDA and SCL to 3V3; keep I2C wires ≤ 20 cm |
+| Header / mounting | 2.54 mm 4P straight header | Solder the header on the OLED back facing the socket; on PCB2 the vertical screen rises about 27.8 mm above the board — check enclosure/desk clearance and the 90° right-angle socket height; pre-soldered modules need the right pin direction/length |
+| Colour | Monochrome white/blue or yellow/blue | Any SSD1306 128×64 4P I2C module works; yellow/blue modules just have a split colour zone and do not change displayed content; high-contrast white/blue is recommended |
+
+> PCB2 touch pads use GPIO0/GPIO1; if you customise OLED SDA/SCL on the device page or flash-time settings, **do not move I2C to GPIO0/GPIO1** (it conflicts with the touch pads), and avoid BOOT=GPIO9 and onboard LED=GPIO10. OLED modules normally include I2C pull-ups; add 4.7 kΩ yourself if yours does not.
 
 ## Features
 
@@ -55,7 +74,8 @@ Pinout (same wiring as the Arduino robot-eyes board):
 - **Display content is web-configurable**: see the "Display content" switches — overview page, trend page, each
   OpenCode meter row (shown/hidden independently; rows are vertically centred when fewer are enabled) and the
   DeepSeek granted/topped-up rows can all be toggled.
-- **Multiple accounts & rotation**:
+- **Touch pad interaction (PCB2 touch panel)**: **TP1 (left, GPIO0)** tap = previous page; **TP2 (right, GPIO1)** tap = next page. In multi-page mode auto-rotation pauses for 30 s. With only one page, tapping either pad refreshes immediately; touching both pads together also triggers an immediate refresh. In standby or screen-off mode a touch only wakes the display (no page change). Detection uses software RC charge-time sensing (ESP32-C3 has no hardware touch peripheral) with no extra components; sensitivity/delta threshold is in `main/touch.c`.
+- **Multiple accounts & rotation**: 
   - page table: `overview page (with ≥ 2 accounts, when enabled)` + per account `usage page` +
     `trend page (when enabled)`; auto-switching every "OLED rotation interval" (default 10 s, 5–120 s);
   - page changes use a **horizontal slide animation** (~6 frames / 250 ms: the old page slides out left while the
@@ -163,9 +183,10 @@ full certificate bundle (HTTPS), 3 SNTP servers, size optimization; network fetc
    Add more accounts as needed, adjust rotation/refresh intervals and language, then click "Save & apply now".
 5. The device immediately fetches all accounts and starts rotating (page 1 is the overview, followed by a usage
    page and a trend page per account; every page shows the account name and page index in its top strip, and page
-   changes use the slide animation). Short-press BOOT to switch pages manually (auto rotation pauses and resumes
-   30 s after the last press); hold BOOT for 3 s to re-enter WiFi setup. After 30 s without input the OLED enters
-   standby display (clock / mascot face / both rotating, selectable on the web page); press BOOT to wake.
+   changes use the slide animation). Short-press BOOT or tap the left/right touch pads (PCB2) to switch pages manually
+   (auto rotation pauses and resumes 30 s after the last action); hold BOOT for 3 s to re-enter WiFi setup. After 30 s
+   without input the OLED enters standby display (clock / mascot face / both rotating, selectable on the web page);
+   press BOOT or touch a pad to wake.
 
 ## Configuration reference
 
@@ -209,6 +230,7 @@ main/
   ui.c/.h           OLED screens: title strip, overview page, OpenCode page, limit page, DeepSeek page,
                     trend page (sparkline + prediction), standby clock, error page, message pages, setup page
   face.c/.h         procedural standby mascot face renderer (6 moods + random variations, 128×64 1bpp, no third-party lib)
+  touch.c/.h        software RC capacitive touch pad sensing (GPIO0/GPIO1, PCB2 TP1/TP2)
   provision.c/.h    flash-time config import: reads the `provision` partition (magic `OCPV` + JSON + CRC32),
                     stores it in NVS and erases the partition
   web.c/.h          HTTP server (/ , /status, /scan, /save), captive DNS, per-account result cache
@@ -281,7 +303,7 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.1",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.2",
   "led": { "mode": "red", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
