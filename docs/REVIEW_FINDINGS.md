@@ -215,6 +215,13 @@
 - 未验证项：未接开发板，未执行烧录与串口/硬件运行时验证（显示、触摸、LED、WiFi、配网流程需上板复测）。
 - 发热专项修复（H01–H05、R01）后再次 `idf.py build`：通过，无 error / warning；仍未烧录，上板需重点确认触摸触发灵敏度、待机轮播计时与息屏唤醒。
 
+## 功能改进
+
+### [x] U01 OLED I2C 地址自动检测
+- 位置：`main/display.c`、`main/main.c`、`main/www/index_{zh,en}.html`、文档
+- 需求：用户购买的 SSD1306 OLED 模块可能不知道 I2C 地址（常见 0x3C/0x3D）。
+- 实现：`display_init()` 先探测配置地址；无响应时以 10 ms 超时扫描 0x08–0x77 全部合法 7 位地址（优先 0x3C/0x3D），成功后通过 `display_i2c_addr()` 返回实际地址；`app_main()` 发现与配置不同时用 `settings_set()` 写回 NVS，网页与后续启动使用新地址。全总线无设备时仍失败并释放 I2C 资源。
+
 ## 发热专项修复（低风险高收益）
 
 ### [x] H01 WiFi 永久关闭省电（WIFI_PS_NONE）

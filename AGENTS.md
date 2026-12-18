@@ -38,7 +38,7 @@
 | `main/main.c` | 入口、WiFi 连接/配网流程、按键/触摸事件、LED 模式输出、页面表与轮换（滑动动画）、历史样本与预测、待机时钟/息屏、独立 fetch 任务（逐账号抓取，结果互斥锁快照） |
 | `main/config.h` | 管脚（含 PCB2 触摸焊盘 GPIO0/1）、AP 名称前缀/密码、数据端点、默认值与上下限 |
 | `main/settings.c/.h` | NVS 配置（WiFi、刷新/轮换间隔、语言、LED、最多 6 个账号），互斥快照存取 |
-| `main/display.c/.h` | SSD1306 I2C 驱动（含开关屏/对比度；地址与 SDA/SCL 引脚由 `display_init(addr, sda, scl)` 传入，来自设置）、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
+| `main/display.c/.h` | SSD1306 I2C 驱动（含开关屏/对比度/电荷泵；地址与 SDA/SCL 引脚由 `display_init(addr, sda, scl)` 传入，来自设置；配置地址无响应时自动扫描 7 位 I2C 总线，优先 0x3C/0x3D，成功后由 `display_i2c_addr()` 返回并由 `app_main()` 写回设置）、帧缓冲 + 离屏缓冲、滑动动画合成、ASCII/中文绘制 |
 | `main/fonts_data.c/.h` | **生成文件**：等宽字体数据（8×8 英文单元 + 16×16 中文子集，不要手改） |
 | `main/led.c/.h` | WS2812（RMT copy encoder）底层输出 |
 | `main/usage.c/.h` | 统一 HTTPS GET + cJSON 解析：OpenCode 用量、DeepSeek 余额 |

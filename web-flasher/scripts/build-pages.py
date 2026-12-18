@@ -529,7 +529,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       </div>
       <p class="hint">表中为<strong>默认接法</strong>（焊盘编号对应默认引脚）。该板没有固定硬件 I2C 引脚，固件默认把 GPIO4/GPIO5 用作 I2C；GPIO12~GPIO17 未引出（内置 4MB Flash）。板载 WS2812 使用 GPIO10（焊盘 14）、板载 BOOT 使用 GPIO9（焊盘 13），均已在板上连接。</p>
       <div class="notice">
-        <strong>自定义 OLED 引脚 / 地址：</strong>在「在线烧录 → 烧录时写入配置 → OLED 屏幕」或设备局域网网页的「屏幕」区修改 I2C 地址（<code>0x08–0x77</code>）与 SDA / SCL 引脚。可用引脚为 GPIO2–8、GPIO20–21（GPIO0/GPIO1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为板载 LED，均已保留），且 SDA ≠ SCL；修改后请把模块 SDA / SCL 改接到对应 GPIO 焊盘，VCC / GND 仍接 3V3 / GND。地址需与模块实际一致（常见 0x3C，部分模块为 0x3D 或背面跳线可选）。改引脚后设备会自动重启并以新配置初始化屏幕；留空 / 不修改则使用默认 0x3C / GPIO4 / GPIO5。
+        <strong>自定义 OLED 引脚 / 地址：</strong>在「在线烧录 → 烧录时写入配置 → OLED 屏幕」或设备局域网网页的「屏幕」区修改 I2C 地址（<code>0x08–0x77</code>）与 SDA / SCL 引脚。可用引脚为 GPIO2–8、GPIO20–21（GPIO0/GPIO1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为板载 LED，均已保留），且 SDA ≠ SCL；修改后请把模块 SDA / SCL 改接到对应 GPIO 焊盘，VCC / GND 仍接 3V3 / GND。地址需与模块实际一致（常见 0x3C，部分模块为 0x3D 或背面跳线可选）；不确定时保持默认即可，配置地址无响应时固件启动会自动扫描并保存实际地址。改引脚后设备会自动重启并以新配置初始化屏幕；留空 / 不修改则使用默认 0x3C / GPIO4 / GPIO5。
       </div>
 
       <h3>接线步骤</h3>
@@ -555,7 +555,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
             <tr><td>驱动芯片</td><td>SSD1306</td><td>商品页或模块背面确认 <strong>SSD1306</strong>；SH1106 / SSD1309 等与本固件默认初始化不兼容</td></tr>
             <tr><td>接口 / 针数</td><td>4 pin I2C（IIC），2.54 mm 排针</td><td>不要买 7 pin SPI 版本（引脚定义不同，本固件不支持）；6 pin 模块也不是本项目的 4P 直插接口</td></tr>
             <tr><td>供电</td><td>3.3V 可用</td><td>模块标 3.3–5V 通常可用 3V3；本机 VCC 固定接 3V3，信号脚不能接 5V，切勿反接电源</td></tr>
-            <tr><td>I2C 地址</td><td>0x3C（或可改）</td><td>多数模块 0x3C，少数 0x3D（背面电阻/跳线可选）；设备网页和烧录配置可改 OLED 地址（0x08–0x77），需与模块实际一致</td></tr>
+            <tr><td>I2C 地址</td><td>0x3C（或可改）</td><td>多数模块 0x3C，少数 0x3D（背面电阻/跳线可选）；设备网页和烧录配置可改 OLED 地址（0x08–0x77）；不确定时保持默认，配置地址无响应时启动会自动扫描并保存实际地址</td></tr>
             <tr><td>引脚顺序</td><td>以模块丝印为准</td><td>常见 <code>GND / VCC / SCL / SDA</code> 与 <code>VCC / GND / SCL / SDA</code> 两种，<strong>不要凭颜色或记忆盲插</strong>；必须核对模块丝印与转接板 J3 丝印 1 脚对齐。PCB1 的 J3 为 GND/VCC/SCL/SDA；PCB2 因 OLED 旋转 180° 安装，J3 板面丝印从左到右为 SDA/SCL/VCC/GND，模块自身引脚顺序仍按模块丝印</td></tr>
             <tr><td>I2C 上拉</td><td>模块自带 4.7k–10k 上拉</td><td>常见模块已在 SDA/SCL 与 VCC 间集成上拉；若屏幕不亮/模块无上拉，在 SDA、SCL 与 3V3 间各加 4.7 kΩ；I2C 连线尽量 ≤ 20 cm</td></tr>
             <tr><td>排针 / 安装</td><td>2.54 mm 4P 直排针</td><td>排针焊在 OLED 背面（朝排母方向）；PCB2 竖直安装后屏幕高约 27.8 mm，注意外壳/摆放空间与 90° 弯针排母高度；预焊排针模块需确认方向与长度</td></tr>
@@ -913,7 +913,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
       </div>
       <p class="hint">The table shows the <strong>default wiring</strong> (pad numbers match the default pins). The ESP32-C3-Zero has no dedicated hardware I2C pins; the firmware uses GPIO4/GPIO5 as I2C by default. GPIO12–GPIO17 are not broken out (stacked 4MB flash). The onboard WS2812 uses GPIO10 (pad 14) and the onboard BOOT button uses GPIO9 (pad 13) — both are already connected on the board.</p>
       <div class="notice">
-        <strong>Custom OLED pins / address:</strong> change the I2C address (<code>0x08–0x77</code>) and SDA / SCL pins under “Flash settings → OLED display” or on the device LAN page’s screen section. Usable pins are GPIO2–8 and GPIO20–21 (GPIO0/GPIO1 are touch pads, GPIO9 BOOT and GPIO10 the onboard LED — all reserved), and SDA must differ from SCL. Rewire the module’s SDA / SCL to the chosen GPIO pads; VCC / GND stay on 3V3 / GND. The address must match the module (usually 0x3C, some are 0x3D or selectable via a solder jumper). After changing pins the device restarts automatically to re-initialise the display; leaving the fields empty keeps the defaults 0x3C / GPIO4 / GPIO5.
+        <strong>Custom OLED pins / address:</strong> change the I2C address (<code>0x08–0x77</code>) and SDA / SCL pins under “Flash settings → OLED display” or on the device LAN page’s screen section. Usable pins are GPIO2–8 and GPIO20–21 (GPIO0/GPIO1 are touch pads, GPIO9 BOOT and GPIO10 the onboard LED — all reserved), and SDA must differ from SCL. Rewire the module’s SDA / SCL to the chosen GPIO pads; VCC / GND stay on 3V3 / GND. The address must match the module (usually 0x3C, some are 0x3D or selectable via a solder jumper); if unsure keep the default — on boot the firmware auto-scans and saves the actual address when the configured one does not respond. After changing pins the device restarts automatically to re-initialise the display; leaving the fields empty keeps the defaults 0x3C / GPIO4 / GPIO5.
       </div>
 
       <h3>Wiring steps</h3>
@@ -939,7 +939,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
             <tr><td>Controller</td><td>SSD1306</td><td>Confirm <strong>SSD1306</strong> on the listing or module back; SH1106 / SSD1309 and similar are not compatible with the firmware's default init</td></tr>
             <tr><td>Interface / pins</td><td>4-pin I2C (IIC), 2.54 mm header</td><td>Do not buy 7-pin SPI modules (different pinout, not supported); 6-pin modules are not the 4P direct-plug interface</td></tr>
             <tr><td>Supply</td><td>3.3V capable</td><td>Modules rated 3.3–5V normally work at 3V3; this project ties VCC to 3V3, never feed 5V into signal pins, and never reverse polarity</td></tr>
-            <tr><td>I2C address</td><td>0x3C (or configurable)</td><td>Most modules are 0x3C, some are 0x3D (back resistor/jumper); the device LAN page and flash-time provision form can change the OLED address (0x08–0x77) — match the module</td></tr>
+            <tr><td>I2C address</td><td>0x3C (or configurable)</td><td>Most modules are 0x3C, some are 0x3D (back resistor/jumper); the device LAN page and flash-time provision form can change the OLED address (0x08–0x77); if unsure keep the default — boot auto-scans and saves the actual address when the configured one does not respond</td></tr>
             <tr><td>Pin order</td><td>Follow the module silkscreen</td><td>Common orders are <code>GND / VCC / SCL / SDA</code> and <code>VCC / GND / SCL / SDA</code> — <strong>never plug in by wire colour or memory</strong>. Match module silkscreen to adapter J3 pin 1. PCB1 J3 is GND/VCC/SCL/SDA; PCB2 mounts the OLED rotated 180°, so its J3 silkscreen reads SDA/SCL/VCC/GND left to right while the module's own order still follows its silkscreen</td></tr>
             <tr><td>I2C pull-ups</td><td>Onboard 4.7k–10k typically</td><td>Most modules include pull-ups from SDA/SCL to VCC; if the display stays dark or your module lacks them, add 4.7 kΩ from SDA and SCL to 3V3; keep I2C wires ≤ 20 cm</td></tr>
             <tr><td>Header / mounting</td><td>2.54 mm 4P straight header</td><td>Solder the header on the OLED back facing the socket; on PCB2 the vertical screen rises about 27.8 mm above the board — check enclosure/desk clearance and the 90° right-angle socket height; pre-soldered modules need the right pin direction/length</td></tr>

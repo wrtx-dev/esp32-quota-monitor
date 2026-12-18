@@ -1238,6 +1238,16 @@ void app_main(void)
     if (display_init(cfg.oled_addr, cfg.oled_sda, cfg.oled_scl) != ESP_OK) {
         ESP_LOGE(TAG, "OLED init failed (addr 0x%02X SDA=%d SCL=%d), continuing without display",
                  cfg.oled_addr, cfg.oled_sda, cfg.oled_scl);
+    } else {
+        uint8_t detected = display_i2c_addr();
+        if (detected != cfg.oled_addr) {
+            ESP_LOGI(TAG, "OLED auto-detected at 0x%02X (configured 0x%02X), saving address",
+                     detected, cfg.oled_addr);
+            cfg.oled_addr = detected;
+            if (!settings_set(&cfg)) {
+                ESP_LOGW(TAG, "failed to save auto-detected OLED address");
+            }
+        }
     }
 
     wifi_init();

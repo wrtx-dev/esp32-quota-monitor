@@ -1,6 +1,7 @@
 #include "display.h"
 #include "config.h"
 #include "fonts_data.h"
+#include "settings.h"
 
 #include <string.h>
 #include "driver/i2c_master.h"
@@ -11,8 +12,12 @@
 
 static const char *TAG = "display";
 
+// Short timeout for scanning non-existent addresses; NACK returns immediately.
+#define OLED_SCAN_PROBE_TIMEOUT_MS 10
+
 static i2c_master_bus_handle_t s_bus;
 i2c_master_dev_handle_t s_dev;
+static uint8_t s_addr;
 static bool s_ready;
 static uint8_t s_fb[OLED_HEIGHT / 8][OLED_WIDTH];   // visible frame / draw target
 static uint8_t s_alt[OLED_HEIGHT / 8][OLED_WIDTH];  // off-screen frame for transitions
@@ -86,6 +91,7 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
     s_panel_on = true;
     s_power_unsynced = false;
     s_power_retry_at_us = 0;
+    s_addr = 0;
 
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = I2C_NUM_0,
@@ -102,9 +108,39 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
         return err;
     }
 
+    // Probe the configured address first. If nothing responds, scan all valid
+    // 7-bit I2C addresses (preferring the common SSD1306 addresses 0x3C/0x3D)
+    // so modules at an unknown address still work.
+    uint8_t found = addr;
+    bool probed = i2c_master_probe(s_bus, addr, 100) == ESP_OK;
+    if (!probed) {
+        ESP_LOGW(TAG, "no I2C response at configured OLED address 0x%02X, scanning bus",
+                 addr);
+        static const uint8_t preferred[] = { OLED_I2C_ADDR, 0x3D };
+        for (size_t i = 0; i < sizeof(preferred) / sizeof(preferred[0]) && !probed; i++) {
+            uint8_t a = preferred[i];
+            if (a == addr) continue;
+            probed = i2c_master_probe(s_bus, a, OLED_SCAN_PROBE_TIMEOUT_MS) == ESP_OK;
+            if (probed) found = a;
+        }
+        for (int a = OLED_ADDR_MIN; a <= OLED_ADDR_MAX && !probed; a++) {
+            if (a == addr || a == OLED_I2C_ADDR || a == 0x3D) continue;
+            probed = i2c_master_probe(s_bus, (uint8_t)a, OLED_SCAN_PROBE_TIMEOUT_MS) == ESP_OK;
+            if (probed) found = (uint8_t)a;
+        }
+        if (!probed) {
+            ESP_LOGE(TAG, "SSD1306 not found at 0x%02X or any I2C address (SDA=%d SCL=%d)",
+                     addr, sda_pin, scl_pin);
+            display_bus_cleanup();
+            return ESP_ERR_NOT_FOUND;
+        }
+        ESP_LOGI(TAG, "OLED address auto-detected: 0x%02X (configured 0x%02X)",
+                 found, addr);
+    }
+
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-        .device_address = addr,
+        .device_address = found,
         .scl_speed_hz = 400000,
     };
     err = i2c_master_bus_add_device(s_bus, &dev_cfg, &s_dev);
@@ -115,13 +151,6 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
         return err;
     }
 
-    // Probe the panel before talking to it; a missing OLED should not abort boot.
-    if (i2c_master_probe(s_bus, addr, 100) != ESP_OK) {
-        ESP_LOGE(TAG, "SSD1306 not found at 0x%02X (SDA=%d SCL=%d)", addr, sda_pin, scl_pin);
-        display_bus_cleanup();
-        return ESP_ERR_NOT_FOUND;
-    }
-
     vTaskDelay(pdMS_TO_TICKS(20));
     err = write_cmds(s_init_cmds, sizeof(s_init_cmds));
     if (err != ESP_OK) {
@@ -130,10 +159,16 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
         return err;
     }
 
+    s_addr = found;
     s_ready = true;
     display_clear();
     display_flush();
     return ESP_OK;
+}
+
+uint8_t display_i2c_addr(void)
+{
+    return s_addr;
 }
 
 void display_clear(void)

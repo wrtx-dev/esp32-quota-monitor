@@ -130,7 +130,7 @@
     <input type="number" id="oledSda" min="2" max="21" step="1" placeholder="4">
     <label for="oledScl">OLED SCL pin (default GPIO5)</label>
     <input type="number" id="oledScl" min="2" max="21" step="1" placeholder="5">
-    <div class="hint">VCC goes to 3V3 and GND to GND — nothing to configure. Usable pins: GPIO2–8, GPIO20–21 (GPIO0–1 are touch pads, GPIO9 BOOT, GPIO10 LED — reserved). The device restarts automatically after changing OLED settings.</div>
+    <div class="hint">VCC goes to 3V3 and GND to GND — nothing to configure. Usable pins: GPIO2–8, GPIO20–21 (GPIO0–1 are touch pads, GPIO9 BOOT, GPIO10 LED — reserved). If the configured I2C address does not respond, the device scans the bus on boot, uses the detected address (commonly 0x3C / 0x3D) and saves it. The device restarts automatically after changing OLED settings.</div>
 
     <label for="scrContrast">Screen contrast <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">

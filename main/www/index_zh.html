@@ -130,7 +130,7 @@
     <input type="number" id="oledSda" min="2" max="21" step="1" placeholder="4">
     <label for="oledScl">OLED SCL 引脚（默认 GPIO5）</label>
     <input type="number" id="oledScl" min="2" max="21" step="1" placeholder="5">
-    <div class="hint">VCC 接 3V3、GND 接 GND 无需配置；可用引脚 GPIO2–8、GPIO20–21（GPIO0–1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为 LED，不可用）。修改 OLED 参数后设备会自动重启。</div>
+    <div class="hint">VCC 接 3V3、GND 接 GND 无需配置；可用引脚 GPIO2–8、GPIO20–21（GPIO0–1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为 LED，不可用）。若配置的 I2C 地址无响应，启动时会自动扫描总线查找并保存实际地址（常见 0x3C / 0x3D）。修改 OLED 参数后设备会自动重启。</div>
 
     <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
