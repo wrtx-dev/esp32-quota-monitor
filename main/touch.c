@@ -22,6 +22,12 @@ static portMUX_TYPE s_touch_mux = portMUX_INITIALIZER_UNLOCKED;
 // need more/less sensitivity.
 #define TOUCH_MIN_DELTA_CYCLES 400
 
+// Take several measurements per scan and use the minimum. Instruction-cache
+// misses (e.g. after the fetch task runs TLS) and interrupt preemption can
+// only inflate the measured charge time; the minimum rejects those spikes
+// while a real finger increases every sample.
+#define TOUCH_SAMPLE_COUNT 3
+
 // Abort a measurement that looks stuck (about 125 us at 160 MHz).
 #define TOUCH_TIMEOUT_CYCLES 20000
 
@@ -111,7 +117,11 @@ uint8_t touch_scan(void)
     uint8_t pressed = 0;
     for (int i = 0; i < 2; i++) {
         touch_pad_t *p = &s_pads[i];
-        uint32_t d = measure_pad(p->pin);
+        uint32_t d = UINT32_MAX;
+        for (int s = 0; s < TOUCH_SAMPLE_COUNT; s++) {
+            uint32_t m = measure_pad(p->pin);
+            if (m < d) d = m;
+        }
         bool raw = d > p->baseline + p->threshold;
 
         // Slow baseline tracking while untouched compensates for temperature
