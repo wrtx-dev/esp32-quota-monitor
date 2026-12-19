@@ -122,6 +122,8 @@
       偶尔出现；至少保留一种（设备网页与烧录配置均可设置）
     - 显示内容：汇总页 / 趋势页 / OpenCode 的 5 小时、每周、每月行 / DeepSeek 赠金充值明细（复选框，
       至少保留一个 OpenCode 窗口行）
+    - **配置备份/恢复**：设备网页提供导出/导入配置 JSON（不含 WiFi 密码与 API Key；导入时按账号类型/名称或同下标沿用已有 Key，无法匹配的账号留空 Key 供重新填写；OLED 参数变化会自动重启）
+    - **芯片温度检测**：内部温度传感器每 2 秒更新，`/status` 返回 `temp_c`，设备网页状态栏显示芯片温度（≥70°C 标注偏高）
     - 保存后**无需重启**：写入 NVS 后主循环立刻按新配置重新抓取全部账号并刷新 OLED
 - **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言、LED、OLED 地址/引脚、屏幕与显示内容、待机表情等（明文存储，请勿用于共享设备）。
   旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。完整可配置项、默认值与生效方式见下方「可配置项一览」。
@@ -229,6 +231,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 - `GET /`：配网模式返回 WiFi 配网页，联网模式返回监视器设置页（`?lang=en` / `?lang=zh` 指定页面语言）
 - `GET /status`：设备状态、账号列表与各账号最新结果 JSON
 - `GET /scan`：触发 WiFi 扫描，返回 `{"networks":[{"ssid","rssi","secure"}]}`
+- `GET /backup`：导出配置备份 JSON（`format: "ocmon-backup"`, `version: 1`，含屏幕/LED/显示内容/账号类型名称；**不含 WiFi 密码与 API Key**，仅标注 `has_key`）；仅联网模式可用
+- `POST /restore`：导入 `/backup` 生成的备份（同样不含凭据）：账号按类型/名称（或同下标同类型）沿用设备已有 Key，无法匹配的账号保留占位需重新填写 Key；修改 OLED 地址/引脚会自动重启，仅联网模式可用
 - `POST /save`：
   - 配网模式（表单 `application/x-www-form-urlencoded`）：`ssid, pass` → 保存 WiFi 后约 1.2 秒重启
   - 联网模式（JSON）：立即保存生效，不重启
@@ -268,7 +272,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.2",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.2", "temp_c": 42.3,
   "led": { "mode": "red", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },

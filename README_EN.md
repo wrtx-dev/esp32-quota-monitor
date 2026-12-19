@@ -141,6 +141,8 @@ This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)
       on the LAN page and while flashing)
     - display content: overview / trend page / OpenCode 5-hour, weekly, monthly rows /
       DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
+    - **Configuration backup/restore**: export/import a JSON backup on the device web page (WiFi password and API keys are never included; on import accounts reuse existing keys by matching type/name or same index/type, unmatched accounts keep an empty key placeholder; OLED changes restart the device)
+    - **Chip temperature**: the internal sensor updates every 2 s; `/status` reports `temp_c` and the web status line shows the chip temperature (marked high at ≥70°C)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
 - **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED,
@@ -263,6 +265,8 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 - `GET /`: provisioning page in AP mode, monitor settings page in STA mode (`?lang=en` / `?lang=zh` selects the page language)
 - `GET /status`: device state, account list and latest result for each account as JSON
 - `GET /scan`: triggers a WiFi scan, returns `{"networks":[{"ssid","rssi","secure"}]}`
+- `GET /backup`: exports a configuration backup JSON (`format: "ocmon-backup"`, `version: 1`, including screen/LED/display settings and account types/names; **no WiFi password or API keys**, only `has_key`); LAN mode only
+- `POST /restore`: imports a `/backup` file (no credentials): accounts reuse existing keys by matching type/name (or same index/type); unmatched accounts keep an empty key placeholder for later entry; OLED address/pin changes restart automatically; LAN mode only
 - `POST /save`:
   - AP mode (`application/x-www-form-urlencoded` form): `ssid, pass` → saves WiFi and restarts after ~1.2 s
   - STA mode (JSON): saved and applied immediately, no restart
@@ -306,7 +310,7 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
 ```json
 {
   "mode": "sta", "ip": "192.168.1.42", "connected": true, "lang": "zh",
-  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.2",
+  "refresh": 60, "rotate": 10, "ssid": "MyHomeWiFi", "has_pass": true, "fw": "1.5.2", "temp_c": 42.3,
   "led": { "mode": "red", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },

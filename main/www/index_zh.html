@@ -184,6 +184,12 @@
     <button type="submit" id="saveBtn">保存并立即生效</button>
     <div class="msg" id="msg"></div>
 
+    <div class="hint" style="margin-top:18px">配置备份（不含 WiFi 密码与 API Key）</div>
+    <button type="button" class="ghost wide" id="exportBtn">导出配置</button>
+    <button type="button" class="ghost wide" id="importBtn">导入配置</button>
+    <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+    <div class="msg" id="backupMsg"></div>
+
     <div class="note">
       支持 OpenCode Go 订阅（用量百分比）和 DeepSeek 官方 API（账户余额），最多 6 个账号；
       多个账号时 OLED 每「轮换间隔」自动切换一页，也可短按 BOOT 手动翻页——手动翻页后会暂停自动轮播，
@@ -259,7 +265,12 @@ function applyStatus(s) {
   else if (s.connected) { badge.textContent = '已连接'; badge.className = 'badge ok'; }
   else { badge.textContent = '未连接'; badge.className = 'badge bad'; }
 
-  $('metaLine').textContent = 'IP ' + (s.ip || '—') + ' · WiFi ' + (s.ssid || '未配置');
+  let metaText = 'IP ' + (s.ip || '—') + ' · WiFi ' + (s.ssid || '未配置');
+  if (s.temp_c !== undefined && s.temp_c !== null) {
+    const tc = Number(s.temp_c);
+    metaText += ' · 芯片温度 ' + tc.toFixed(1) + '°C' + (tc >= 70 ? '（偏高）' : '');
+  }
+  $('metaLine').textContent = metaText;
 
   const list = $('statusList');
   const accounts = s.accounts || [];
@@ -477,6 +488,40 @@ $('cfg').addEventListener('submit', async (e) => {
   await refreshStatus();
   setInterval(refreshStatus, 5000);
 })();
+
+$('exportBtn').addEventListener('click', async () => {
+  const m = $('backupMsg'); m.className = 'msg'; m.textContent = '正在导出…';
+  try {
+    const r = await fetch('/backup', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'ocmon-backup.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    m.className = 'msg ok'; m.textContent = '已导出配置（不含 WiFi 密码与 API Key）';
+  } catch (e) { m.className = 'msg err'; m.textContent = '导出失败：' + e.message; }
+});
+$('importBtn').addEventListener('click', () => $('importFile').click());
+$('importFile').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const m = $('backupMsg'); m.className = 'msg'; m.textContent = '正在导入…';
+  try {
+    const text = await f.text();
+    const r = await fetch('/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+    const j = await r.json();
+    if (!j.ok) throw new Error('invalid backup');
+    m.className = 'msg ok';
+    m.textContent = '配置已导入；若修改了 OLED 地址/引脚，设备会自动重启（备份不含 WiFi 密码与 API Key）。';
+    editorInit = false;
+    await refreshStatus();
+  } catch (err) {
+    m.className = 'msg err'; m.textContent = '导入失败：' + err.message;
+  }
+  e.target.value = '';
+});
 </script>
 </body>
 </html>

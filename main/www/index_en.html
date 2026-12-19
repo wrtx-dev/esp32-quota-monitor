@@ -184,6 +184,12 @@
     <button type="submit" id="saveBtn">Save &amp; apply now</button>
     <div class="msg" id="msg"></div>
 
+    <div class="hint" style="margin-top:18px">Configuration backup (WiFi password and API keys excluded)</div>
+    <button type="button" class="ghost wide" id="exportBtn">Export configuration</button>
+    <button type="button" class="ghost wide" id="importBtn">Import configuration</button>
+    <input type="file" id="importFile" accept=".json,application/json" style="display:none">
+    <div class="msg" id="backupMsg"></div>
+
     <div class="note">
       Supports OpenCode Go subscriptions (usage meters) and the official DeepSeek API (account balance),
       up to 6 accounts. With multiple accounts the OLED switches page every rotation interval; short-press
@@ -260,7 +266,12 @@ function applyStatus(s) {
   else if (s.connected) { badge.textContent = 'Connected'; badge.className = 'badge ok'; }
   else { badge.textContent = 'Disconnected'; badge.className = 'badge bad'; }
 
-  $('metaLine').textContent = 'IP ' + (s.ip || '—') + ' · WiFi ' + (s.ssid || 'not configured');
+  let metaText = 'IP ' + (s.ip || '—') + ' · WiFi ' + (s.ssid || 'not configured');
+  if (s.temp_c !== undefined && s.temp_c !== null) {
+    const tc = Number(s.temp_c);
+    metaText += ' · Chip ' + tc.toFixed(1) + '°C' + (tc >= 70 ? ' (high)' : '');
+  }
+  $('metaLine').textContent = metaText;
 
   const list = $('statusList');
   const accounts = s.accounts || [];
@@ -478,6 +489,40 @@ $('cfg').addEventListener('submit', async (e) => {
   await refreshStatus();
   setInterval(refreshStatus, 5000);
 })();
+
+$('exportBtn').addEventListener('click', async () => {
+  const m = $('backupMsg'); m.className = 'msg'; m.textContent = 'Exporting…';
+  try {
+    const r = await fetch('/backup', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'ocmon-backup.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    m.className = 'msg ok'; m.textContent = 'Configuration exported (WiFi password and API keys excluded)';
+  } catch (e) { m.className = 'msg err'; m.textContent = 'Export failed: ' + e.message; }
+});
+$('importBtn').addEventListener('click', () => $('importFile').click());
+$('importFile').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const m = $('backupMsg'); m.className = 'msg'; m.textContent = 'Importing…';
+  try {
+    const text = await f.text();
+    const r = await fetch('/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+    const j = await r.json();
+    if (!j.ok) throw new Error('invalid backup');
+    m.className = 'msg ok';
+    m.textContent = 'Configuration imported; the device restarts automatically if OLED address/pins changed (WiFi password/API keys are not in the backup).';
+    editorInit = false;
+    await refreshStatus();
+  } catch (err) {
+    m.className = 'msg err'; m.textContent = 'Import failed: ' + err.message;
+  }
+  e.target.value = '';
+});
 </script>
 </body>
 </html>

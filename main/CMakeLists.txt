@@ -11,6 +11,7 @@ idf_component_register(
         "face.c"
         "touch.c"
         "web.c"
+        "temp.c"
     INCLUDE_DIRS "."
     EMBED_TXTFILES
         "www/index_zh.html"
@@ -27,6 +28,7 @@ idf_component_register(
         esp_driver_i2c
         esp_driver_rmt
         esp_driver_gpio
+        esp_driver_tsens
         esp_timer
         esp_hw_support
         esp_partition

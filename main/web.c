@@ -1,6 +1,7 @@
 #include "web.h"
 #include "config.h"
 #include "settings.h"
+#include "temp.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -289,6 +290,12 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "ssid", cfg.ssid);
     cJSON_AddBoolToObject(root, "has_pass", cfg.pass[0] != 0);
     cJSON_AddStringToObject(root, "fw", APP_VERSION);
+    float temp_c;
+    if (temp_get_celsius(&temp_c)) {
+        cJSON_AddNumberToObject(root, "temp_c", (double)((int)(temp_c * 10.0f + (temp_c >= 0 ? 0.5f : -0.5f)) / 10.0));
+    } else {
+        cJSON_AddNullToObject(root, "temp_c");
+    }
 
     cJSON *led = cJSON_AddObjectToObject(root, "led");
     const char *led_mode = "status";
@@ -540,16 +547,14 @@ static void sanitize_name(const char *in, char *out, size_t out_size, const char
     if (o == 0) snprintf(out, out_size, "%s", fallback);
 }
 
-static esp_err_t save_handler(httpd_req_t *req)
+static bool read_request_body(httpd_req_t *req, char *body, size_t body_size, const char *what)
 {
-    web_note_activity();
-    char body[2048];
-    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
-        ESP_LOGW(TAG, "save body too large: %u bytes", (unsigned)req->content_len);
+    if (req->content_len == 0 || req->content_len >= body_size) {
+        ESP_LOGW(TAG, "%s body too large: %u bytes", what, (unsigned)req->content_len);
         httpd_resp_set_status(req, "413 Payload Too Large");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"ok\":false}");
-        return ESP_OK;
+        return false;
     }
     size_t total = 0;
     int remaining = (int)req->content_len;
@@ -562,15 +567,238 @@ static esp_err_t save_handler(httpd_req_t *req)
         remaining -= r;
     }
     if (remaining != 0) {
-        ESP_LOGW(TAG, "save body incomplete: %u/%u bytes", (unsigned)total,
+        ESP_LOGW(TAG, "%s body incomplete: %u/%u bytes", what, (unsigned)total,
                  (unsigned)req->content_len);
         httpd_resp_set_status(req, "400 Bad Request");
         httpd_resp_set_type(req, "application/json");
         httpd_resp_sendstr(req, "{\"ok\":false}");
-        return ESP_OK;
+        return false;
     }
     body[total] = '\0';
+    return true;
+}
 
+static void apply_settings_json(const cJSON *root, settings_t *cfg, bool preserve_index_keys)
+{
+            const cJSON *j;
+            if ((j = cJSON_GetObjectItemCaseSensitive(root, "refresh")) && cJSON_IsNumber(j)) {
+                long v = (long)j->valuedouble;
+                if (v < MIN_REFRESH_SEC) v = MIN_REFRESH_SEC;
+                if (v > MAX_REFRESH_SEC) v = MAX_REFRESH_SEC;
+                cfg->refresh_sec = (uint32_t)v;
+            }
+            if ((j = cJSON_GetObjectItemCaseSensitive(root, "rotate")) && cJSON_IsNumber(j)) {
+                long v = (long)j->valuedouble;
+                if (v < MIN_ROTATE_SEC) v = MIN_ROTATE_SEC;
+                if (v > MAX_ROTATE_SEC) v = MAX_ROTATE_SEC;
+                cfg->rotate_sec = (uint16_t)v;
+            }
+            if ((j = cJSON_GetObjectItemCaseSensitive(root, "lang")) && cJSON_IsString(j)) {
+                cfg->lang = (strcmp(j->valuestring, "en") == 0) ? LANG_EN : LANG_ZH;
+            }
+
+            const cJSON *jled = cJSON_GetObjectItemCaseSensitive(root, "led");
+            if (cJSON_IsObject(jled)) {
+                const cJSON *jm = cJSON_GetObjectItemCaseSensitive(jled, "mode");
+                if (cJSON_IsString(jm)) {
+                    if (strcmp(jm->valuestring, "off") == 0) cfg->led_mode = LED_MODE_OFF;
+                    else if (strcmp(jm->valuestring, "red") == 0) cfg->led_mode = LED_MODE_RED;
+                    else if (strcmp(jm->valuestring, "green") == 0) cfg->led_mode = LED_MODE_GREEN;
+                    else if (strcmp(jm->valuestring, "rainbow") == 0) cfg->led_mode = LED_MODE_RAINBOW;
+                    else cfg->led_mode = LED_MODE_STATUS;
+                }
+                const cJSON *jc;
+                if ((jc = cJSON_GetObjectItemCaseSensitive(jled, "brightness")) && cJSON_IsNumber(jc)) {
+                    int br = jc->valueint;
+                    if (br < 5) br = 5;
+                    if (br > 100) br = 100;
+                    cfg->led_brightness = (uint8_t)br;
+                }
+            }
+
+            const cJSON *jface = cJSON_GetObjectItemCaseSensitive(root, "face");
+            if (cJSON_IsObject(jface)) {
+                static const struct { const char *key; uint8_t bit; } kFaceMap[] = {
+                    { "idle", FACE_MASK_IDLE }, { "happy", FACE_MASK_HAPPY },
+                    { "worried", FACE_MASK_WORRIED }, { "stressed", FACE_MASK_STRESSED },
+                    { "dizzy", FACE_MASK_DIZZY }, { "sleepy", FACE_MASK_SLEEPY },
+                    { "racing", FACE_MASK_RACING },
+                };
+                // Only fields present in the request override the current mask.
+                uint8_t mask = cfg->face_mask;
+                for (size_t k = 0; k < sizeof(kFaceMap) / sizeof(kFaceMap[0]); k++) {
+                    const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jface, kFaceMap[k].key);
+                    if (!cJSON_IsBool(jb)) continue;
+                    if (cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
+                    else mask &= (uint8_t)~kFaceMap[k].bit;
+                }
+                if (mask & FACE_MASK_MOODS) {
+                    cfg->face_mask = mask;
+                } else {
+                    ESP_LOGW(TAG, "ignoring face config without any enabled mood");
+                }
+            }
+
+            const cJSON *joled = cJSON_GetObjectItemCaseSensitive(root, "oled");
+            if (cJSON_IsObject(joled)) {
+                const cJSON *ja = cJSON_GetObjectItemCaseSensitive(joled, "addr");
+                const cJSON *jsda = cJSON_GetObjectItemCaseSensitive(joled, "sda");
+                const cJSON *jscl = cJSON_GetObjectItemCaseSensitive(joled, "scl");
+                int addr = cfg->oled_addr;
+                int sda = cfg->oled_sda;
+                int scl = cfg->oled_scl;
+                bool bad = false;
+                if (ja && !json_int_in_range(ja, OLED_ADDR_MIN, OLED_ADDR_MAX, &addr)) bad = true;
+                if (jsda && !json_int_in_range(jsda, -128, 127, &sda)) bad = true;
+                if (jscl && !json_int_in_range(jscl, -128, 127, &scl)) bad = true;
+                if (!bad && settings_valid_oled((uint8_t)addr, sda, scl)) {
+                    cfg->oled_addr = (uint8_t)addr;
+                    cfg->oled_sda = (int8_t)sda;
+                    cfg->oled_scl = (int8_t)scl;
+                } else {
+                    ESP_LOGW(TAG, "ignoring invalid OLED config addr=%d sda=%d scl=%d", addr, sda, scl);
+                }
+            }
+
+            const cJSON *jdisp = cJSON_GetObjectItemCaseSensitive(root, "display");
+            if (cJSON_IsObject(jdisp)) {
+                // Only fields present in the request override the current flags.
+                uint8_t flags = cfg->display_flags;
+                static const struct { const char *key; uint8_t bit; } kDispMap[] = {
+                    { "overview", DISP_FLAG_OVERVIEW },
+                    { "trend", DISP_FLAG_TREND },
+                    { "rolling", DISP_FLAG_ROLLING },
+                    { "weekly", DISP_FLAG_WEEKLY },
+                    { "monthly", DISP_FLAG_MONTHLY },
+                    { "ds_breakdown", DISP_FLAG_DS_BREAK },
+                };
+                for (size_t k = 0; k < sizeof(kDispMap) / sizeof(kDispMap[0]); k++) {
+                    const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jdisp, kDispMap[k].key);
+                    if (!cJSON_IsBool(jb)) continue;
+                    if (cJSON_IsTrue(jb)) flags |= kDispMap[k].bit;
+                    else flags &= (uint8_t)~kDispMap[k].bit;
+                }
+                // At least one OpenCode meter row must stay enabled.
+                if (!(flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
+                    flags |= DISP_FLAG_ROLLING;
+                }
+                cfg->display_flags = flags;
+            }
+
+            const cJSON *jscr = cJSON_GetObjectItemCaseSensitive(root, "screen");
+            if (cJSON_IsObject(jscr)) {
+                const cJSON *js;
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "contrast")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < 20) v = 20;
+                    if (v > 255) v = 255;
+                    cfg->screen_contrast = (uint8_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "clock")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < 0) v = 0;
+                    if (v > 3600) v = 3600;
+                    cfg->clock_timeout_sec = (uint16_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "standby")) && cJSON_IsString(js)) {
+                    if (strcmp(js->valuestring, "face") == 0) cfg->standby_mode = STANDBY_FACE;
+                    else if (strcmp(js->valuestring, "both") == 0) cfg->standby_mode = STANDBY_BOTH;
+                    else cfg->standby_mode = STANDBY_CLOCK;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "mode")) && cJSON_IsString(js)) {
+                    if (strcmp(js->valuestring, "clock") == 0) cfg->screen_mode = SCREEN_MODE_CLOCK;
+                    else if (strcmp(js->valuestring, "face") == 0) cfg->screen_mode = SCREEN_MODE_FACE;
+                    else cfg->screen_mode = SCREEN_MODE_USAGE;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "off")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < 0) v = 0;
+                    if (v > 3600) v = 3600;
+                    cfg->screen_timeout_sec = (uint16_t)v;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "tz")) && cJSON_IsNumber(js)) {
+                    int v = js->valueint;
+                    if (v < -12) v = -12;
+                    if (v > 14) v = 14;
+                    cfg->tz_offset = (int8_t)v;
+                }
+            }
+
+            const cJSON *accs = cJSON_GetObjectItemCaseSensitive(root, "accounts");
+            if (cJSON_IsArray(accs)) {
+                account_t old[MAX_ACCOUNTS];
+                bool old_used[MAX_ACCOUNTS] = { false };
+                uint8_t old_count = cfg->account_count;
+                memcpy(old, cfg->accounts, sizeof(old));
+                memset(cfg->accounts, 0, sizeof(cfg->accounts));
+                cfg->account_count = 0;
+
+                const cJSON *item;
+                int item_idx = 0;
+                cJSON_ArrayForEach(item, accs) {
+                    int cur_idx = item_idx++;
+                    if (cfg->account_count >= MAX_ACCOUNTS) break;
+                    if (!cJSON_IsObject(item)) continue;
+
+                    account_t *dst = &cfg->accounts[cfg->account_count];
+                    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(item, "type");
+                    const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
+                    const cJSON *jk = cJSON_GetObjectItemCaseSensitive(item, "key");
+                    const cJSON *jo = cJSON_GetObjectItemCaseSensitive(item, "old");
+
+                    dst->type = (cJSON_IsString(jt) && strcmp(jt->valuestring, "deepseek") == 0)
+                                    ? ACC_TYPE_DEEPSEEK
+                                    : ACC_TYPE_OPENCODE;
+                    sanitize_name(cJSON_IsString(jn) ? jn->valuestring : NULL, dst->name,
+                                  sizeof(dst->name),
+                                  dst->type == ACC_TYPE_DEEPSEEK ? "DeepSeek" : "OpenCode Go");
+                    if (cJSON_IsString(jk) && jk->valuestring[0]) {
+                        strncpy(dst->api_key, jk->valuestring, sizeof(dst->api_key) - 1);
+                    } else if (preserve_index_keys) {
+                        // Backup restore: reuse an existing key with the same
+                        // type/name, falling back to the same index when types
+                        // match; otherwise keep an empty placeholder so the
+                        // user can enter a key afterwards.
+                        int match = -1;
+                        for (int k = 0; k < old_count; k++) {
+                            if (!old_used[k] && old[k].type == dst->type &&
+                                strcmp(old[k].name, dst->name) == 0) {
+                                match = k;
+                                break;
+                            }
+                        }
+                        if (match < 0 && cur_idx < old_count && !old_used[cur_idx] &&
+                            old[cur_idx].type == dst->type) {
+                            match = cur_idx;
+                        }
+                        if (match >= 0) {
+                            old_used[match] = true;
+                            strncpy(dst->api_key, old[match].api_key, sizeof(dst->api_key) - 1);
+                        }
+                    } else if (cJSON_IsNumber(jo)) {
+                        int idx = jo->valueint;
+                        if (idx >= 0 && idx < old_count) {
+                            strncpy(dst->api_key, old[idx].api_key, sizeof(dst->api_key) - 1);
+                        }
+                    }
+                    if (!dst->api_key[0] && !preserve_index_keys) continue;  // skip entries without a key
+                    cfg->account_count++;
+                }
+            }
+}
+
+static esp_err_t save_handler(httpd_req_t *req)
+{
+    web_note_activity();
+    char body[2048];
+    if (!read_request_body(req, body, sizeof(body), "save")) return ESP_OK;
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        ESP_LOGW(TAG, "save body too large: %u bytes", (unsigned)req->content_len);
+        httpd_resp_set_status(req, "413 Payload Too Large");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
+    }
     settings_t cfg;
     settings_get(&cfg);
     bool portal = s_state_portal();
@@ -605,187 +833,7 @@ static esp_err_t save_handler(httpd_req_t *req)
             ESP_LOGW(TAG, "save JSON root is not an object");
         }
         if (root) {
-            const cJSON *j;
-            if ((j = cJSON_GetObjectItemCaseSensitive(root, "refresh")) && cJSON_IsNumber(j)) {
-                long v = (long)j->valuedouble;
-                if (v < MIN_REFRESH_SEC) v = MIN_REFRESH_SEC;
-                if (v > MAX_REFRESH_SEC) v = MAX_REFRESH_SEC;
-                cfg.refresh_sec = (uint32_t)v;
-            }
-            if ((j = cJSON_GetObjectItemCaseSensitive(root, "rotate")) && cJSON_IsNumber(j)) {
-                long v = (long)j->valuedouble;
-                if (v < MIN_ROTATE_SEC) v = MIN_ROTATE_SEC;
-                if (v > MAX_ROTATE_SEC) v = MAX_ROTATE_SEC;
-                cfg.rotate_sec = (uint16_t)v;
-            }
-            if ((j = cJSON_GetObjectItemCaseSensitive(root, "lang")) && cJSON_IsString(j)) {
-                cfg.lang = (strcmp(j->valuestring, "en") == 0) ? LANG_EN : LANG_ZH;
-            }
-
-            const cJSON *jled = cJSON_GetObjectItemCaseSensitive(root, "led");
-            if (cJSON_IsObject(jled)) {
-                const cJSON *jm = cJSON_GetObjectItemCaseSensitive(jled, "mode");
-                if (cJSON_IsString(jm)) {
-                    if (strcmp(jm->valuestring, "off") == 0) cfg.led_mode = LED_MODE_OFF;
-                    else if (strcmp(jm->valuestring, "red") == 0) cfg.led_mode = LED_MODE_RED;
-                    else if (strcmp(jm->valuestring, "green") == 0) cfg.led_mode = LED_MODE_GREEN;
-                    else if (strcmp(jm->valuestring, "rainbow") == 0) cfg.led_mode = LED_MODE_RAINBOW;
-                    else cfg.led_mode = LED_MODE_STATUS;
-                }
-                const cJSON *jc;
-                if ((jc = cJSON_GetObjectItemCaseSensitive(jled, "brightness")) && cJSON_IsNumber(jc)) {
-                    int br = jc->valueint;
-                    if (br < 5) br = 5;
-                    if (br > 100) br = 100;
-                    cfg.led_brightness = (uint8_t)br;
-                }
-            }
-
-            const cJSON *jface = cJSON_GetObjectItemCaseSensitive(root, "face");
-            if (cJSON_IsObject(jface)) {
-                static const struct { const char *key; uint8_t bit; } kFaceMap[] = {
-                    { "idle", FACE_MASK_IDLE }, { "happy", FACE_MASK_HAPPY },
-                    { "worried", FACE_MASK_WORRIED }, { "stressed", FACE_MASK_STRESSED },
-                    { "dizzy", FACE_MASK_DIZZY }, { "sleepy", FACE_MASK_SLEEPY },
-                    { "racing", FACE_MASK_RACING },
-                };
-                // Only fields present in the request override the current mask.
-                uint8_t mask = cfg.face_mask;
-                for (size_t k = 0; k < sizeof(kFaceMap) / sizeof(kFaceMap[0]); k++) {
-                    const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jface, kFaceMap[k].key);
-                    if (!cJSON_IsBool(jb)) continue;
-                    if (cJSON_IsTrue(jb)) mask |= kFaceMap[k].bit;
-                    else mask &= (uint8_t)~kFaceMap[k].bit;
-                }
-                if (mask & FACE_MASK_MOODS) {
-                    cfg.face_mask = mask;
-                } else {
-                    ESP_LOGW(TAG, "ignoring face config without any enabled mood");
-                }
-            }
-
-            const cJSON *joled = cJSON_GetObjectItemCaseSensitive(root, "oled");
-            if (cJSON_IsObject(joled)) {
-                const cJSON *ja = cJSON_GetObjectItemCaseSensitive(joled, "addr");
-                const cJSON *jsda = cJSON_GetObjectItemCaseSensitive(joled, "sda");
-                const cJSON *jscl = cJSON_GetObjectItemCaseSensitive(joled, "scl");
-                int addr = cfg.oled_addr;
-                int sda = cfg.oled_sda;
-                int scl = cfg.oled_scl;
-                bool bad = false;
-                if (ja && !json_int_in_range(ja, OLED_ADDR_MIN, OLED_ADDR_MAX, &addr)) bad = true;
-                if (jsda && !json_int_in_range(jsda, -128, 127, &sda)) bad = true;
-                if (jscl && !json_int_in_range(jscl, -128, 127, &scl)) bad = true;
-                if (!bad && settings_valid_oled((uint8_t)addr, sda, scl)) {
-                    cfg.oled_addr = (uint8_t)addr;
-                    cfg.oled_sda = (int8_t)sda;
-                    cfg.oled_scl = (int8_t)scl;
-                } else {
-                    ESP_LOGW(TAG, "ignoring invalid OLED config addr=%d sda=%d scl=%d", addr, sda, scl);
-                }
-            }
-
-            const cJSON *jdisp = cJSON_GetObjectItemCaseSensitive(root, "display");
-            if (cJSON_IsObject(jdisp)) {
-                // Only fields present in the request override the current flags.
-                uint8_t flags = cfg.display_flags;
-                static const struct { const char *key; uint8_t bit; } kDispMap[] = {
-                    { "overview", DISP_FLAG_OVERVIEW },
-                    { "trend", DISP_FLAG_TREND },
-                    { "rolling", DISP_FLAG_ROLLING },
-                    { "weekly", DISP_FLAG_WEEKLY },
-                    { "monthly", DISP_FLAG_MONTHLY },
-                    { "ds_breakdown", DISP_FLAG_DS_BREAK },
-                };
-                for (size_t k = 0; k < sizeof(kDispMap) / sizeof(kDispMap[0]); k++) {
-                    const cJSON *jb = cJSON_GetObjectItemCaseSensitive(jdisp, kDispMap[k].key);
-                    if (!cJSON_IsBool(jb)) continue;
-                    if (cJSON_IsTrue(jb)) flags |= kDispMap[k].bit;
-                    else flags &= (uint8_t)~kDispMap[k].bit;
-                }
-                // At least one OpenCode meter row must stay enabled.
-                if (!(flags & (DISP_FLAG_ROLLING | DISP_FLAG_WEEKLY | DISP_FLAG_MONTHLY))) {
-                    flags |= DISP_FLAG_ROLLING;
-                }
-                cfg.display_flags = flags;
-            }
-
-            const cJSON *jscr = cJSON_GetObjectItemCaseSensitive(root, "screen");
-            if (cJSON_IsObject(jscr)) {
-                const cJSON *js;
-                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "contrast")) && cJSON_IsNumber(js)) {
-                    int v = js->valueint;
-                    if (v < 20) v = 20;
-                    if (v > 255) v = 255;
-                    cfg.screen_contrast = (uint8_t)v;
-                }
-                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "clock")) && cJSON_IsNumber(js)) {
-                    int v = js->valueint;
-                    if (v < 0) v = 0;
-                    if (v > 3600) v = 3600;
-                    cfg.clock_timeout_sec = (uint16_t)v;
-                }
-                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "standby")) && cJSON_IsString(js)) {
-                    if (strcmp(js->valuestring, "face") == 0) cfg.standby_mode = STANDBY_FACE;
-                    else if (strcmp(js->valuestring, "both") == 0) cfg.standby_mode = STANDBY_BOTH;
-                    else cfg.standby_mode = STANDBY_CLOCK;
-                }
-                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "mode")) && cJSON_IsString(js)) {
-                    if (strcmp(js->valuestring, "clock") == 0) cfg.screen_mode = SCREEN_MODE_CLOCK;
-                    else if (strcmp(js->valuestring, "face") == 0) cfg.screen_mode = SCREEN_MODE_FACE;
-                    else cfg.screen_mode = SCREEN_MODE_USAGE;
-                }
-                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "off")) && cJSON_IsNumber(js)) {
-                    int v = js->valueint;
-                    if (v < 0) v = 0;
-                    if (v > 3600) v = 3600;
-                    cfg.screen_timeout_sec = (uint16_t)v;
-                }
-                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "tz")) && cJSON_IsNumber(js)) {
-                    int v = js->valueint;
-                    if (v < -12) v = -12;
-                    if (v > 14) v = 14;
-                    cfg.tz_offset = (int8_t)v;
-                }
-            }
-
-            const cJSON *accs = cJSON_GetObjectItemCaseSensitive(root, "accounts");
-            if (cJSON_IsArray(accs)) {
-                account_t old[MAX_ACCOUNTS];
-                uint8_t old_count = cfg.account_count;
-                memcpy(old, cfg.accounts, sizeof(old));
-                memset(cfg.accounts, 0, sizeof(cfg.accounts));
-                cfg.account_count = 0;
-
-                const cJSON *item;
-                cJSON_ArrayForEach(item, accs) {
-                    if (cfg.account_count >= MAX_ACCOUNTS) break;
-                    if (!cJSON_IsObject(item)) continue;
-
-                    account_t *dst = &cfg.accounts[cfg.account_count];
-                    const cJSON *jt = cJSON_GetObjectItemCaseSensitive(item, "type");
-                    const cJSON *jn = cJSON_GetObjectItemCaseSensitive(item, "name");
-                    const cJSON *jk = cJSON_GetObjectItemCaseSensitive(item, "key");
-                    const cJSON *jo = cJSON_GetObjectItemCaseSensitive(item, "old");
-
-                    dst->type = (cJSON_IsString(jt) && strcmp(jt->valuestring, "deepseek") == 0)
-                                    ? ACC_TYPE_DEEPSEEK
-                                    : ACC_TYPE_OPENCODE;
-                    sanitize_name(cJSON_IsString(jn) ? jn->valuestring : NULL, dst->name,
-                                  sizeof(dst->name),
-                                  dst->type == ACC_TYPE_DEEPSEEK ? "DeepSeek" : "OpenCode Go");
-                    if (cJSON_IsString(jk) && jk->valuestring[0]) {
-                        strncpy(dst->api_key, jk->valuestring, sizeof(dst->api_key) - 1);
-                    } else if (cJSON_IsNumber(jo)) {
-                        int idx = jo->valueint;
-                        if (idx >= 0 && idx < old_count) {
-                            strncpy(dst->api_key, old[idx].api_key, sizeof(dst->api_key) - 1);
-                        }
-                    }
-                    if (!dst->api_key[0]) continue;  // skip entries without a key
-                    cfg.account_count++;
-                }
-            }
+            apply_settings_json(root, &cfg, false);
             cJSON_Delete(root);
             ok = settings_set(&cfg);
             if (ok) {
@@ -826,6 +874,162 @@ static esp_err_t save_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_sendstr(req, resp);
+    return ESP_OK;
+}
+
+// ---------------------------------------------------------------------------
+// GET /backup — safe settings export (no WiFi password / API keys)
+// POST /restore — import a backup file produced by /backup
+// ---------------------------------------------------------------------------
+
+static const char *led_mode_name(uint8_t mode)
+{
+    switch (mode) {
+    case LED_MODE_OFF: return "off";
+    case LED_MODE_RED: return "red";
+    case LED_MODE_GREEN: return "green";
+    case LED_MODE_RAINBOW: return "rainbow";
+    default: return "status";
+    }
+}
+
+static const char *standby_mode_name(uint8_t mode)
+{
+    if (mode == STANDBY_FACE) return "face";
+    if (mode == STANDBY_BOTH) return "both";
+    return "clock";
+}
+
+static const char *screen_mode_name(uint8_t mode)
+{
+    if (mode == SCREEN_MODE_CLOCK) return "clock";
+    if (mode == SCREEN_MODE_FACE) return "face";
+    return "usage";
+}
+
+static esp_err_t backup_handler(httpd_req_t *req)
+{
+    web_note_activity();
+    if (s_state_portal()) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
+    }
+    settings_t cfg;
+    settings_get(&cfg);
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) return httpd_resp_send_500(req);
+    cJSON_AddStringToObject(root, "format", "ocmon-backup");
+    cJSON_AddNumberToObject(root, "version", 1);
+    cJSON_AddStringToObject(root, "fw", APP_VERSION);
+
+    cJSON *st = cJSON_AddObjectToObject(root, "settings");
+    cJSON_AddNumberToObject(st, "refresh", cfg.refresh_sec);
+    cJSON_AddNumberToObject(st, "rotate", cfg.rotate_sec);
+    cJSON_AddStringToObject(st, "lang", cfg.lang == LANG_EN ? "en" : "zh");
+
+    cJSON *led = cJSON_AddObjectToObject(st, "led");
+    cJSON_AddStringToObject(led, "mode", led_mode_name(cfg.led_mode));
+    cJSON_AddNumberToObject(led, "brightness", cfg.led_brightness);
+
+    cJSON *oled = cJSON_AddObjectToObject(st, "oled");
+    cJSON_AddNumberToObject(oled, "addr", cfg.oled_addr);
+    cJSON_AddNumberToObject(oled, "sda", cfg.oled_sda);
+    cJSON_AddNumberToObject(oled, "scl", cfg.oled_scl);
+
+    cJSON *scr = cJSON_AddObjectToObject(st, "screen");
+    cJSON_AddNumberToObject(scr, "contrast", cfg.screen_contrast);
+    cJSON_AddStringToObject(scr, "mode", screen_mode_name(cfg.screen_mode));
+    cJSON_AddNumberToObject(scr, "clock", cfg.clock_timeout_sec);
+    cJSON_AddStringToObject(scr, "standby", standby_mode_name(cfg.standby_mode));
+    cJSON_AddNumberToObject(scr, "off", cfg.screen_timeout_sec);
+    cJSON_AddNumberToObject(scr, "tz", cfg.tz_offset);
+
+    cJSON *face = cJSON_AddObjectToObject(st, "face");
+    cJSON_AddBoolToObject(face, "idle", (cfg.face_mask & FACE_MASK_IDLE) != 0);
+    cJSON_AddBoolToObject(face, "happy", (cfg.face_mask & FACE_MASK_HAPPY) != 0);
+    cJSON_AddBoolToObject(face, "worried", (cfg.face_mask & FACE_MASK_WORRIED) != 0);
+    cJSON_AddBoolToObject(face, "stressed", (cfg.face_mask & FACE_MASK_STRESSED) != 0);
+    cJSON_AddBoolToObject(face, "dizzy", (cfg.face_mask & FACE_MASK_DIZZY) != 0);
+    cJSON_AddBoolToObject(face, "sleepy", (cfg.face_mask & FACE_MASK_SLEEPY) != 0);
+    cJSON_AddBoolToObject(face, "racing", (cfg.face_mask & FACE_MASK_RACING) != 0);
+
+    cJSON *disp = cJSON_AddObjectToObject(st, "display");
+    cJSON_AddBoolToObject(disp, "overview", (cfg.display_flags & DISP_FLAG_OVERVIEW) != 0);
+    cJSON_AddBoolToObject(disp, "trend", (cfg.display_flags & DISP_FLAG_TREND) != 0);
+    cJSON_AddBoolToObject(disp, "rolling", (cfg.display_flags & DISP_FLAG_ROLLING) != 0);
+    cJSON_AddBoolToObject(disp, "weekly", (cfg.display_flags & DISP_FLAG_WEEKLY) != 0);
+    cJSON_AddBoolToObject(disp, "monthly", (cfg.display_flags & DISP_FLAG_MONTHLY) != 0);
+    cJSON_AddBoolToObject(disp, "ds_breakdown", (cfg.display_flags & DISP_FLAG_DS_BREAK) != 0);
+
+    cJSON *arr = cJSON_AddArrayToObject(st, "accounts");
+    for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
+        const account_t *acc = &cfg.accounts[i];
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "type", acc->type == ACC_TYPE_DEEPSEEK ? "deepseek" : "opencode");
+        cJSON_AddStringToObject(o, "name", acc->name);
+        cJSON_AddBoolToObject(o, "has_key", acc->api_key[0] != 0);
+        // API keys are deliberately never exported over HTTP.
+        cJSON_AddItemToArray(arr, o);
+    }
+
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!json) return httpd_resp_send_500(req);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"ocmon-backup.json\"");
+    esp_err_t err = httpd_resp_sendstr(req, json);
+    free(json);
+    return err;
+}
+
+static esp_err_t restore_handler(httpd_req_t *req)
+{
+    web_note_activity();
+    if (s_state_portal()) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
+    }
+    char body[2048];
+    if (!read_request_body(req, body, sizeof(body), "restore")) return ESP_OK;
+
+    cJSON *root = cJSON_Parse(body);
+    bool valid = false;
+    bool ok = false;
+    settings_t cfg;
+    if (root && cJSON_IsObject(root)) {
+        const cJSON *jfmt = cJSON_GetObjectItemCaseSensitive(root, "format");
+        const cJSON *jver = cJSON_GetObjectItemCaseSensitive(root, "version");
+        const cJSON *jset = cJSON_GetObjectItemCaseSensitive(root, "settings");
+        if (cJSON_IsString(jfmt) && strcmp(jfmt->valuestring, "ocmon-backup") == 0 &&
+            cJSON_IsNumber(jver) && jver->valuedouble == 1.0 && cJSON_IsObject(jset)) {
+            valid = true;
+            settings_get(&cfg);
+            apply_settings_json(jset, &cfg, true);
+            ok = settings_set(&cfg);
+            if (ok) {
+                taskENTER_CRITICAL(&s_cfg_mux);
+                s_config_changed = true;
+                taskEXIT_CRITICAL(&s_cfg_mux);
+            }
+        }
+    }
+    if (root) cJSON_Delete(root);
+
+    ESP_LOGI(TAG, "restore: valid=%d ok=%d accounts=%u", valid, ok,
+             valid ? (unsigned)cfg.account_count : 0u);
+    if (!valid) {
+        ESP_LOGW(TAG, "invalid backup file");
+        httpd_resp_set_status(req, "400 Bad Request");
+    }
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, ok ? "{\"ok\":true}" : "{\"ok\":false}");
     return ESP_OK;
 }
 
@@ -901,6 +1105,9 @@ void web_start(void)
     const httpd_uri_t uri_status = { .uri = "/status", .method = HTTP_GET, .handler = status_handler };
     const httpd_uri_t uri_scan = { .uri = "/scan", .method = HTTP_GET, .handler = scan_handler };
     const httpd_uri_t uri_save = { .uri = "/save", .method = HTTP_POST, .handler = save_handler };
+    const httpd_uri_t uri_backup = { .uri = "/backup", .method = HTTP_GET, .handler = backup_handler };
+    const httpd_uri_t uri_restore = { .uri = "/restore", .method = HTTP_POST,
+                                      .handler = restore_handler };
     const httpd_uri_t uri_favicon = { .uri = "/favicon.ico", .method = HTTP_GET,
                                       .handler = favicon_handler };
 
@@ -908,6 +1115,8 @@ void web_start(void)
     httpd_register_uri_handler(s_server, &uri_status);
     httpd_register_uri_handler(s_server, &uri_scan);
     httpd_register_uri_handler(s_server, &uri_save);
+    httpd_register_uri_handler(s_server, &uri_backup);
+    httpd_register_uri_handler(s_server, &uri_restore);
     httpd_register_uri_handler(s_server, &uri_favicon);
     httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, not_found_handler);
     web_note_activity();

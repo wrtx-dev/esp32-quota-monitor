@@ -28,6 +28,7 @@
 #include "touch.h"
 #include "web.h"
 #include "provision.h"
+#include "temp.h"
 
 static const char *TAG = "main";
 
@@ -292,7 +293,12 @@ static void portal_run(void)
 
     const uint32_t timeout_ms = 10 * 60 * 1000;  // restart after 10 idle minutes
     bool portal_drawn = false;
+    uint32_t last_temp = now_ms();
     while (1) {
+        if ((uint32_t)(now_ms() - last_temp) >= 2000) {
+            last_temp = now_ms();
+            temp_update();
+        }
         // Idempotent power-on; draw the portal once the panel is actually on
         // (retries a failed wake sequence while in the portal loop).
         display_set_power(true);
@@ -870,6 +876,7 @@ static void monitor_loop(void)
     uint32_t last_input = start_ms;
     uint32_t last_net_report = start_ms;
     uint32_t last_touch_scan = start_ms;
+    uint32_t last_temp_update = start_ms;
     bool first = true;
     bool net_state = true;
     bool animate_next = false;
@@ -990,6 +997,11 @@ static void monitor_loop(void)
             last_render = 0;
             prev = cfg;
             first = false;
+        }
+
+        if ((uint32_t)(now - last_temp_update) >= 2000) {
+            last_temp_update = now;
+            temp_update();
         }
 
         btn_event_t btn = button_poll();
@@ -1245,6 +1257,7 @@ void app_main(void)
     led_init();
     button_init();
     touch_init();
+    temp_init();
 
     settings_init();
 

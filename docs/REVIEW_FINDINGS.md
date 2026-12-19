@@ -217,6 +217,11 @@
 
 ## 功能改进
 
+### [x] U03 配置备份导入导出 + 芯片温度检测
+- 位置：`main/web.c`、`main/www/index_{zh,en}.html`、`main/temp.c/.h`、`main/main.c`、`main/CMakeLists.txt`、文档
+- 配置备份：`GET /backup` 导出安全配置 JSON（不含 WiFi 密码/API Key，仅账号 `has_key`）；`POST /restore` 校验 `format/version` 后复用 `apply_settings_json()` 导入，账号无 Key 时优先按同类型同名称、否则同下标同类型沿用旧 Key，未匹配则空 Key 占位；仅联网模式可用，配网 AP 返回 403；OLED 地址/引脚变化触发主循环自动重启。
+- 温度检测：启用内置 TSENS（`esp_driver_tsens`，量程 -10..80°C），主循环与配网循环每 2s 更新缓存，`/status` 增加 `temp_c`（不可用时 null），设备网页状态栏显示芯片温度并对 ≥70°C 标注偏高。
+
 ### [x] U02 主屏纯时钟 / 纯表情模式
 - 位置：`main/settings.*`、`main/main.c`、`main/web.c`、`main/provision.c`、`main/www/index_{zh,en}.html`、`web-flasher/`、文档
 - 需求：主屏可设为用量页面（默认）/ 仅时钟 / 仅表情；选纯时钟或纯表情后始终显示该内容，不再用量页轮播；保留息屏超时、长按配网、后台抓取与 LED。

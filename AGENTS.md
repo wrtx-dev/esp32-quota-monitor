@@ -46,7 +46,8 @@
 | `main/face.c/.h` | 待机表情程序化渲染器：7 种表情（含飙车）+ 随机动作，128×64 1bpp，纯自有绘制（禁止引入 RoboEyes 等第三方眼库） |
 | `main/touch.c/.h` | PCB2 触摸焊盘软件 RC 电容检测（TP1=GPIO0、TP2=GPIO1；ESP32-C3 无硬件触摸外设，内部上拉充电时间测量 + 基线校准/去抖） |
 | `main/provision.c/.h` | 烧录配置导入：读取 `provision` 分区（`OCPV` 头 + JSON + CRC32）→ `settings_set()` 写入 NVS → 擦除分区 |
-| `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`）、Captive DNS、账号结果快照 |
+| `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`、`/backup`、`/restore`）、Captive DNS、账号结果快照 |
+| `main/temp.c/.h` | 内部温度传感器（ESP32-C3 TSENS，`esp_driver_tsens`）：`temp_init()`/`temp_update()` 每 2 秒更新缓存，`temp_get_celsius()` 供 `/status` 读取（`temp_c`，不可用时 null） |
 | `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
 | `main/www/index_{zh,en}.html` | STA 设置页（多账号状态 + 账号编辑 + LED/间隔/语言），通过 EMBED_TXTFILES 嵌入 |
 | `tools/gen_fonts.py` | 生成 `main/fonts_data.c`（中文字集在 `CJK_CHARS`） |
@@ -98,7 +99,7 @@
 
 ### 配置与 NVS（`settings.c`）
 - 字段：`ssid` / `pass` / `refresh_sec` / `rotate_sec` / `lang` / `led_mode` / `led_brightness` / `screen_contrast` / `clock_timeout_sec`（待机进入时间）/ `screen_mode`（`SCREEN_MODE_USAGE` / `CLOCK` / `FACE`，NVS 键 `scr_mode`，默认 USAGE）/ `standby_mode`（`STANDBY_CLOCK` / `STANDBY_FACE` / `STANDBY_BOTH`，NVS 键 `stby`，默认 BOTH）/ `screen_timeout_sec` / `tz_offset` / `oled_addr` / `oled_sda` / `oled_scl`（NVS 键 `oled_a` / `oled_s` / `oled_c`，默认 0x3C/4/5）、`display_flags`（`DISP_FLAG_*` 位掩码，NVS 键 `disp`，默认全开 0x3F）、`face_mask`（`FACE_MASK_*` 位掩码，NVS 键 `face`，默认 `0x7F` = 7 种表情（含飙车）全开；位 6 现在是 `FACE_MASK_RACING` 表情位，任何位为 0 全空时回退默认）/ `account_count` / `accounts[6]`。
-- 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`）→ 中英文 `index_*.html` → `README.md` / `README_EN.md` / 本文件。
+- 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`；如有配置备份需同步 `apply_settings_json`/`backup_handler`）→ 中英文 `index_*.html` → `README.md` / `README_EN.md` / 本文件。
 - 账号整块以 blob 存取；保留旧单 Key（NVS 键 `key`）迁移为第一个 OpenCode 账号的逻辑。
 - API Key 明文存于 NVS，但**不得回传给网页**：只返回 `key_hint`，编辑时用 `old` 下标沿用旧 Key。
 - 上下限：`MAX_ACCOUNTS=6`，刷新 15–3600s，轮换 5–120s（默认 10），LED 亮度 5–100%，对比度 20–255（默认 207），待机时钟/息屏 0–3600s（默认 30/0），时区 -12..14（默认 8）；OLED 配置 `oled_addr`（默认 0x3C，范围 0x08–0x77）、`oled_sda`/`oled_scl`（默认 4/5，合法引脚 GPIO2–8、GPIO20–21，保留 GPIO0/1 触摸、GPIO9 BOOT、GPIO10 LED，且不相同，VCC/GND 固定 3V3/GND 不配置），由 `settings_valid_oled()` 校验。
@@ -113,6 +114,8 @@
 - `GET /` 依据当前模式与 `?lang=en|zh` 返回对应页面；`GET /status` 返回状态 JSON；`GET /scan` 扫描 WiFi；`POST /save`：
   - AP 模式：`application/x-www-form-urlencoded` 表单 `ssid, pass` → 保存后约 1.2 秒重启；
   - STA 模式：JSON `{refresh, rotate, lang, led:{mode, brightness}, screen:{contrast, mode, clock, standby, off, tz}, display:{overview, trend, rolling, weekly, monthly, ds_breakdown}, accounts:[{type,name,key,old}]}` → 立即生效不重启；`key` 为空且 `old` 有效时沿用旧 Key，`old:null` 时必须提供 `key`；`display` 全关时强制开启 `rolling`；`screen.mode` 取 `usage`/`clock`/`face`；`screen.standby` 取 `clock`/`face`/`both`。
+- `GET /backup`（仅联网模式，配网 AP 返回 403）：导出配置备份 JSON `format:"ocmon-backup", version:1, fw, settings{refresh,rotate,lang,led,oled,face,display,screen{...mode...},accounts[{type,name,has_key}]}`；**绝不包含 WiFi 密码与 API Key**。
+- `POST /restore`（仅联网模式，配网 AP 返回 403，限 2048B body）：校验 `format/version/settings` 后用与 `/save` 相同的 `apply_settings_json()` 解析；账号无 `key` 时优先按同类型同名称、否则同下标同类型沿用旧 Key，未匹配则保留空 Key 占位；成功后置配置变更标志（OLED 参数变化由主循环重启）。备份导入导出页面由 `index_{zh,en}.html` 提供。
 - Captive DNS 对任意 A 查询返回 AP IP；404 处理在 AP 模式下跳转 `http://192.168.4.1/`，STA 模式跳转 `/`。
 - 页面只使用相对路径 `fetch`，不引入外部 CDN/字体/脚本（设备离线可用）。
 
@@ -132,7 +135,7 @@
 ## 修改后验证
 
 1. `idf.py build` 必须无 error、无 warning。
-2. 改网页：抽出四份 HTML 的内联 JS 做 `node --check`；改动 `/status` 或 `/save` 字段时核对 `web.c` 与页面 JS 字段完全一致。
+2. 改网页：抽出四份 HTML 的内联 JS 做 `node --check`；改动 `/status`、`/save`、`/backup`、`/restore` 字段时核对 `web.c` 与页面 JS 字段完全一致。
 3. 改 OLED 文案或排版：核对 128×64 边界、所需汉字已加入字集并重新生成、中文/英文与单账号/多账号/限额用尽等状态都成立。
 4. 改配置字段：核对默认值、NVS 读写、`/status`、`POST /save`、页面表单与 `README.md`。
 5. 仓库无自动化测试；硬件相关改动在回复中写明已验证项与未验证项（如开发板未接入、未烧录）。
