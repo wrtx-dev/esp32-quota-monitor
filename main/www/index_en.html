@@ -70,6 +70,19 @@
   .msg.ok { color: var(--ok); }
   .msg.err { color: var(--bad); }
   footer { text-align: center; font-size: 11px; color: var(--muted); line-height: 1.7; margin-top: 6px; }
+
+  .tabs { display:flex; gap:6px; background:#e9edf7; padding:4px; border-radius:12px; margin-bottom:14px; position:sticky; top:6px; z-index:10; box-shadow:0 2px 10px rgba(15,23,42,.06); }
+  .tab-btn { flex:1; border:none; cursor:pointer; background:transparent; color:var(--muted); font-size:13px; font-weight:600; padding:9px 4px; border-radius:9px; white-space:nowrap; }
+  .tab-btn.active { background:#fff; color:var(--primary); box-shadow:0 1px 4px rgba(15,23,42,.12); }
+  .tab-panel { display:none; }
+  .tab-panel.active { display:block; }
+  .save-bar { background:var(--card); border-radius:14px; padding:14px 18px 8px; box-shadow:0 8px 22px rgba(15,23,42,.07); margin-bottom:14px; }
+  .save-bar button[type=submit] { margin-top:4px; }
+  .temp-box { margin-top:14px; padding-top:12px; border-top:1px solid var(--border); }
+  .temp-head { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; margin-bottom:6px; }
+  .temp-box svg { width:100%; height:70px; display:block; background:#f8fafc; border-radius:9px; border:1px solid var(--border); }
+  .temp-range { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:4px; }
+  .temp-head .badge.bad { background:#fee2e2; color:var(--bad); }
 </style>
 </head>
 <body>
@@ -82,7 +95,14 @@
     </div>
   </header>
 
-  <section class="card">
+    <nav class="tabs" role="tablist" aria-label="Settings sections">
+    <button type="button" class="tab-btn active" data-tab="status" role="tab" aria-selected="true">Status</button>
+    <button type="button" class="tab-btn" data-tab="accounts" role="tab" aria-selected="false">Accounts</button>
+    <button type="button" class="tab-btn" data-tab="display" role="tab" aria-selected="false">Display</button>
+    <button type="button" class="tab-btn" data-tab="system" role="tab" aria-selected="false">System &amp; backup</button>
+  </nav>
+
+  <section class="card tab-panel active" id="panel-status">
     <div class="row">
       <h2 style="margin:0">Status</h2>
       <span class="badge" id="connBadge">Loading…</span>
@@ -90,39 +110,25 @@
     <div class="meta" id="metaLine">—</div>
     <div id="statusList"></div>
     <div class="note" id="usageNote"></div>
+
+    <div class="temp-box">
+      <div class="temp-head"><span>Chip temperature (last 5 minutes)</span><span class="badge" id="tempNow">—</span></div>
+      <svg id="tempChart" viewBox="0 0 400 70" preserveAspectRatio="none" role="img" aria-label="Chip temperature chart"></svg>
+      <div class="temp-range"><span id="tempMin">—</span><span>sampled every 5 s</span><span id="tempMax">—</span></div>
+    </div>
   </section>
 
-  <form class="card" id="cfg">
-    <h2>Monitor settings</h2>
+  <form id="cfg">
+  <div class="card tab-panel" id="panel-accounts">
+    <h2>Data source accounts</h2>
 
     <label>Data source accounts (rotated on the OLED)</label>
     <div id="accList"></div>
     <button type="button" class="ghost wide" id="addAcc">+ Add account</button>
+  </div>
 
-    <label for="rotate">OLED rotation interval (seconds)</label>
-    <input type="number" id="rotate" min="5" max="120" step="1" value="10">
-
-    <label for="refresh">Data refresh interval (seconds)</label>
-    <input type="number" id="refresh" min="15" max="3600" step="1" value="60">
-
-    <label for="langSel">Language</label>
-    <select id="langSel">
-      <option value="zh">中文</option>
-      <option value="en">English</option>
-    </select>
-
-    <label for="ledMode">Onboard LED</label>
-    <select id="ledMode">
-      <option value="status">Status indicator (follows usage)</option>
-      <option value="off">Off</option>
-      <option value="red">Steady red</option>
-      <option value="green">Steady green</option>
-      <option value="rainbow">Multi-colour blink</option>
-    </select>
-    <div class="ledcol">
-      <label for="ledBright">Brightness <span id="ledBrightVal">50%</span></label>
-      <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
-    </div>
+  <div class="card tab-panel" id="panel-display">
+    <h2>Display &amp; screen</h2>
 
     <label for="oledAddr">OLED I2C address (hex, default 0x3C)</label>
     <input type="text" id="oledAddr" placeholder="0x3C" autocomplete="off">
@@ -180,9 +186,35 @@
       <label><input type="checkbox" id="fcRacing" checked> Racing (rotates; also an easter egg in happy)</label>
     </div>
     <div class="hint">In standby the face cycles through the enabled expressions every rotation interval (order: happy → racing → curious → worried → stressed → dizzy → sleepy, skipping disabled ones; the current state picks the initial expression; a single enabled expression stays fixed). “Racing” rotates as a standalone expression and also appears as an occasional easter egg inside the happy mood. Keep at least one.</div>
+  </div>
 
-    <button type="submit" id="saveBtn">Save &amp; apply now</button>
-    <div class="msg" id="msg"></div>
+  <div class="card tab-panel" id="panel-system">
+    <h2>Device &amp; backup</h2>
+
+    <label for="rotate">OLED rotation interval (seconds)</label>
+    <input type="number" id="rotate" min="5" max="120" step="1" value="10">
+
+    <label for="refresh">Data refresh interval (seconds)</label>
+    <input type="number" id="refresh" min="15" max="3600" step="1" value="60">
+
+    <label for="langSel">Language</label>
+    <select id="langSel">
+      <option value="zh">中文</option>
+      <option value="en">English</option>
+    </select>
+
+    <label for="ledMode">Onboard LED</label>
+    <select id="ledMode">
+      <option value="status">Status indicator (follows usage)</option>
+      <option value="off">Off</option>
+      <option value="red">Steady red</option>
+      <option value="green">Steady green</option>
+      <option value="rainbow">Multi-colour blink</option>
+    </select>
+    <div class="ledcol">
+      <label for="ledBright">Brightness <span id="ledBrightVal">50%</span></label>
+      <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
+    </div>
 
     <div class="hint" style="margin-top:18px">Configuration backup (WiFi password and API keys excluded)</div>
     <button type="button" class="ghost wide" id="exportBtn">Export configuration</button>
@@ -199,6 +231,12 @@
       screen-off timeout the panel turns off — press BOOT to wake. Need to change WiFi? Hold BOOT for 3 seconds to
       enter WiFi setup (hotspot OpenCode-Mon-XXX, random suffix shown on OLED / password 12345678).
     </div>
+  </div>
+
+  <div class="save-bar" id="saveBar">
+    <button type="submit" id="saveBtn">Save &amp; apply now</button>
+    <div class="msg" id="msg"></div>
+  </div>
   </form>
 
   <footer>
@@ -216,6 +254,50 @@ const TYPE_NAME = { opencode: 'OpenCode Go', deepseek: 'DeepSeek balance' };
 let cur = null;
 let editorInit = false;
 let accts = [];   // editor model: {type, name, key_hint, old}
+let activeTab = 'status';
+
+
+function setTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === 'panel-' + name);
+  });
+  const sb = $('saveBar');
+  if (sb) sb.style.display = (name === 'status') ? 'none' : '';
+}
+document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+setTab('status');
+
+function drawTempChart(hist, current) {
+  const svg = $('tempChart');
+  if (!svg) return;
+  const now = $('tempNow'), tmin = $('tempMin'), tmax = $('tempMax');
+  const cur = (current !== undefined && current !== null && isFinite(Number(current))) ? Number(current) : null;
+  if (now) {
+    now.textContent = cur !== null ? cur.toFixed(1) + '°C' : '—';
+    now.className = 'badge' + (cur !== null && cur >= 70 ? ' bad' : '');
+  }
+  const vals = (hist || []).map(Number).filter((v) => isFinite(v));
+  if (tmin) tmin.textContent = vals.length ? Math.min.apply(null, vals).toFixed(1) + '°C' : '—';
+  if (tmax) tmax.textContent = vals.length ? Math.max.apply(null, vals).toFixed(1) + '°C' : '—';
+  if (vals.length < 2) { svg.innerHTML = ''; return; }
+  let mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+  if (mx - mn < 2) { const mid = (mx + mn) / 2; mn = mid - 1; mx = mid + 1; }
+  else { const pad = (mx - mn) * 0.15; mn -= pad; mx += pad; }
+  const W = 400, H = 70, px = 6, py = 6;
+  const x = (i) => px + i * (W - 2 * px) / (vals.length - 1);
+  const y = (v) => py + (mx - v) * (H - 2 * py) / (mx - mn);
+  let g = '<line x1="' + px + '" y1="' + (H / 2) + '" x2="' + (W - px) + '" y2="' + (H / 2) + '" stroke="#e5e7eb" stroke-width="1"/>';
+  const pts = vals.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ');
+  g += '<polyline fill="none" stroke="#ef4444" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="' + pts + '"/>';
+  g += '<circle cx="' + x(vals.length - 1).toFixed(1) + '" cy="' + y(vals[vals.length - 1]).toFixed(1) + '" r="3" fill="#ef4444"/>';
+  svg.innerHTML = g;
+}
 
 function updateLedUi() {
   const mode = $('ledMode').value;
@@ -272,6 +354,7 @@ function applyStatus(s) {
     metaText += ' · Chip ' + tc.toFixed(1) + '°C' + (tc >= 70 ? ' (high)' : '');
   }
   $('metaLine').textContent = metaText;
+  drawTempChart(s.temp_history || [], s.temp_c);
 
   const list = $('statusList');
   const accounts = s.accounts || [];

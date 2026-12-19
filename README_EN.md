@@ -142,7 +142,7 @@ This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)
     - display content: overview / trend page / OpenCode 5-hour, weekly, monthly rows /
       DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
     - **Configuration backup/restore**: export/import a JSON backup on the device web page (WiFi password and API keys are never included; on import accounts reuse existing keys by matching type/name or same index/type, unmatched accounts keep an empty key placeholder; OLED changes restart the device)
-    - **Chip temperature**: the internal sensor updates every 2 s; `/status` reports `temp_c` and the web status line shows the chip temperature (marked high at ≥70°C)
+    - **Chip temperature & chart**: the internal sensor updates every 5 s; `/status` reports `temp_c` and `temp_history` (60 points over the last 5 minutes); the device web page is organized into tabs (Status / Accounts / Display / System & backup), and the Status tab shows a live temperature chart with min/max values (marked high at ≥70°C)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
 - **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED,

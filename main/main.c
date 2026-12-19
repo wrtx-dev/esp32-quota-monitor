@@ -295,7 +295,7 @@ static void portal_run(void)
     bool portal_drawn = false;
     uint32_t last_temp = now_ms();
     while (1) {
-        if ((uint32_t)(now_ms() - last_temp) >= 2000) {
+        if ((uint32_t)(now_ms() - last_temp) >= 5000) {
             last_temp = now_ms();
             temp_update();
         }
@@ -999,7 +999,7 @@ static void monitor_loop(void)
             first = false;
         }
 
-        if ((uint32_t)(now - last_temp_update) >= 2000) {
+        if ((uint32_t)(now - last_temp_update) >= 5000) {
             last_temp_update = now;
             temp_update();
         }
@@ -1257,7 +1257,7 @@ void app_main(void)
     led_init();
     button_init();
     touch_init();
-    temp_init();
+    if (temp_init()) temp_update();
 
     settings_init();
 

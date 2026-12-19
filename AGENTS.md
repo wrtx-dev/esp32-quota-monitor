@@ -47,7 +47,7 @@
 | `main/touch.c/.h` | PCB2 触摸焊盘软件 RC 电容检测（TP1=GPIO0、TP2=GPIO1；ESP32-C3 无硬件触摸外设，内部上拉充电时间测量 + 基线校准/去抖） |
 | `main/provision.c/.h` | 烧录配置导入：读取 `provision` 分区（`OCPV` 头 + JSON + CRC32）→ `settings_set()` 写入 NVS → 擦除分区 |
 | `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`、`/backup`、`/restore`）、Captive DNS、账号结果快照 |
-| `main/temp.c/.h` | 内部温度传感器（ESP32-C3 TSENS，`esp_driver_tsens`）：`temp_init()`/`temp_update()` 每 2 秒更新缓存，`temp_get_celsius()` 供 `/status` 读取（`temp_c`，不可用时 null） |
+| `main/temp.c/.h` | 内部温度传感器（ESP32-C3 TSENS，`esp_driver_tsens`）：`temp_init()`/`temp_update()` 每 5 秒更新缓存并追加 60 点环形历史（最近 5 分钟），`temp_get_celsius()`/`temp_history_snapshot()` 供 `/status` 读取（`temp_c` 可 null、`temp_history` 数组） |
 | `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
 | `main/www/index_{zh,en}.html` | STA 设置页（多账号状态 + 账号编辑 + LED/间隔/语言），通过 EMBED_TXTFILES 嵌入 |
 | `tools/gen_fonts.py` | 生成 `main/fonts_data.c`（中文字集在 `CJK_CHARS`） |

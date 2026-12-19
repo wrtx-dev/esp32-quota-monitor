@@ -217,6 +217,10 @@
 
 ## 功能改进
 
+### [x] U04 配置网页 Tab 分区 + 温度曲线
+- 位置：`main/www/index_{zh,en}.html`、`main/temp.c/.h`、`main/web.c`、`main/main.c`
+- 实现：配置网页拆分为「状态 / 账号 / 屏幕与显示 / 设备与备份」四个 Tab，保存按钮固定在设置 Tab 底部；状态 Tab 增加芯片温度曲线（内联 SVG）。温度采样改为每 5 秒一次，保留最近 60 点环形历史，`/status` 返回 `temp_c` 与 `temp_history`。
+
 ### [x] U03 配置备份导入导出 + 芯片温度检测
 - 位置：`main/web.c`、`main/www/index_{zh,en}.html`、`main/temp.c/.h`、`main/main.c`、`main/CMakeLists.txt`、文档
 - 配置备份：`GET /backup` 导出安全配置 JSON（不含 WiFi 密码/API Key，仅账号 `has_key`）；`POST /restore` 校验 `format/version` 后复用 `apply_settings_json()` 导入，账号无 Key 时优先按同类型同名称、否则同下标同类型沿用旧 Key，未匹配则空 Key 占位；仅联网模式可用，配网 AP 返回 403；OLED 地址/引脚变化触发主循环自动重启。

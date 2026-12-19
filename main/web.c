@@ -292,9 +292,17 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddStringToObject(root, "fw", APP_VERSION);
     float temp_c;
     if (temp_get_celsius(&temp_c)) {
-        cJSON_AddNumberToObject(root, "temp_c", (double)((int)(temp_c * 10.0f + (temp_c >= 0 ? 0.5f : -0.5f)) / 10.0));
+        cJSON_AddNumberToObject(root, "temp_c", (double)temp_c);
     } else {
         cJSON_AddNullToObject(root, "temp_c");
+    }
+    cJSON *th = cJSON_AddArrayToObject(root, "temp_history");
+    if (th) {
+        float hist[TEMP_HISTORY_LEN];
+        int hn = temp_history_snapshot(hist, TEMP_HISTORY_LEN);
+        for (int i = 0; i < hn; i++) {
+            cJSON_AddItemToArray(th, cJSON_CreateNumber((double)hist[i]));
+        }
     }
 
     cJSON *led = cJSON_AddObjectToObject(root, "led");
