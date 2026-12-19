@@ -792,13 +792,6 @@ static esp_err_t save_handler(httpd_req_t *req)
     web_note_activity();
     char body[2048];
     if (!read_request_body(req, body, sizeof(body), "save")) return ESP_OK;
-    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
-        ESP_LOGW(TAG, "save body too large: %u bytes", (unsigned)req->content_len);
-        httpd_resp_set_status(req, "413 Payload Too Large");
-        httpd_resp_set_type(req, "application/json");
-        httpd_resp_sendstr(req, "{\"ok\":false}");
-        return ESP_OK;
-    }
     settings_t cfg;
     settings_get(&cfg);
     bool portal = s_state_portal();
