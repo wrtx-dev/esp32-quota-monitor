@@ -219,7 +219,7 @@
 
 ### [x] U04 配置网页 Tab 分区 + 温度曲线
 - 位置：`main/www/index_{zh,en}.html`、`main/temp.c/.h`、`main/web.c`、`main/main.c`
-- 实现：配置网页拆分为「状态 / 账号 / 屏幕与显示 / 设备与备份」四个 Tab，保存按钮固定在设置 Tab 底部；状态 Tab 增加芯片温度曲线（内联 SVG）。温度采样改为每 5 秒一次，保留最近 60 点环形历史，`/status` 返回 `temp_c` 与 `temp_history`。
+- 实现：配置网页拆分为「状态 / 账号 / 屏幕与显示 / 设备与备份」四个 Tab，保存按钮固定在设置 Tab 底部；状态 Tab 增加芯片温度曲线（内联 SVG）。温度采样改为每 5 秒一次，保留最近 60 点环形历史，`/status` 返回 `temp_c` 与 `temp_history`。页面已做响应式布局：窄屏单列，≥760px 时加宽容器、设置项两列网格、账号卡片两列、温度曲线加高，移动端/窄屏保持紧凑。
 
 ### [x] U03 配置备份导入导出 + 芯片温度检测
 - 位置：`main/web.c`、`main/www/index_{zh,en}.html`、`main/temp.c/.h`、`main/main.c`、`main/CMakeLists.txt`、文档

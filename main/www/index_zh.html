@@ -83,6 +83,40 @@
   .temp-box svg { width:100%; height:70px; display:block; background:#f8fafc; border-radius:9px; border:1px solid var(--border); }
   .temp-range { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:4px; }
   .temp-head .badge.bad { background:#fee2e2; color:var(--bad); }
+
+  @media (min-width: 760px) {
+    .wrap { max-width: 960px; padding: 22px 24px 44px; }
+    header { margin: 6px 2px 18px; }
+    h1 { font-size: 20px; }
+    .tabs { top: 10px; padding: 5px; }
+    .tab-btn { font-size: 14px; padding: 10px 8px; }
+    .card { padding: 22px; border-radius: 16px; }
+    .settings-panel.active { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; align-items: start; }
+    .settings-panel.active > * { grid-column: 1 / -1; }
+    .settings-panel.active > .field { grid-column: auto; min-width: 0; margin-top: 12px; }
+    .settings-panel .field label { margin: 0 0 6px; }
+    .settings-panel .field input, .settings-panel .field select { margin-top: 0; }
+    .settings-panel .ledcol { margin-top: 12px; }
+    .settings-panel #addAcc { justify-self: start; width: auto; min-width: 210px; padding: 9px 18px; margin-top: 10px; }
+    .settings-panel .checks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #exportBtn, #importBtn { display: inline-block; width: calc(50% - 6px); margin-top: 10px; }
+    #exportBtn { margin-right: 8px; }
+    #statusList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+    #statusList .acct { margin-top: 0; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: #fafbff; }
+    #statusList .acct:first-child { margin-top: 0; padding-top: 12px; border-top: 1px solid var(--border); }
+    .accRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; align-items: start; }
+    .accRow .inline { grid-column: 1 / -1; }
+    .accRow .hint { grid-column: 1 / -1; margin-top: 2px; }
+    .accRow input, .accRow select { margin-top: 8px; }
+    .temp-box svg { height: 110px; }
+    .save-bar { position: sticky; bottom: 10px; z-index: 8; padding: 16px 22px 10px; }
+    .save-bar button[type=submit] { margin-top: 6px; }
+  }
+  @media (max-width: 400px) {
+    .wrap { padding: 12px 10px 26px; }
+    .tab-btn { font-size: 12px; padding: 8px 2px; }
+    .card { padding: 14px; }
+  }
 </style>
 </head>
 <body>
@@ -119,7 +153,7 @@
   </section>
 
   <form id="cfg">
-  <div class="card tab-panel" id="panel-accounts">
+  <div class="card tab-panel settings-panel" id="panel-accounts">
     <h2>数据源账号</h2>
 
     <label>数据源账号（OLED 按顺序轮询显示）</label>
@@ -127,43 +161,61 @@
     <button type="button" class="ghost wide" id="addAcc">+ 添加账号</button>
   </div>
 
-  <div class="card tab-panel" id="panel-display">
+  <div class="card tab-panel settings-panel" id="panel-display">
     <h2>屏幕与显示</h2>
 
-    <label for="oledAddr">OLED I2C 地址（十六进制，默认 0x3C）</label>
-    <input type="text" id="oledAddr" placeholder="0x3C" autocomplete="off">
-    <label for="oledSda">OLED SDA 引脚（默认 GPIO4）</label>
-    <input type="number" id="oledSda" min="2" max="21" step="1" placeholder="4">
-    <label for="oledScl">OLED SCL 引脚（默认 GPIO5）</label>
-    <input type="number" id="oledScl" min="2" max="21" step="1" placeholder="5">
+    <div class="field">
+      <label for="oledAddr">OLED I2C 地址（十六进制，默认 0x3C）</label>
+      <input type="text" id="oledAddr" placeholder="0x3C" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="oledSda">OLED SDA 引脚（默认 GPIO4）</label>
+      <input type="number" id="oledSda" min="2" max="21" step="1" placeholder="4">
+    </div>
+    <div class="field">
+      <label for="oledScl">OLED SCL 引脚（默认 GPIO5）</label>
+      <input type="number" id="oledScl" min="2" max="21" step="1" placeholder="5">
+    </div>
     <div class="hint">VCC 接 3V3、GND 接 GND 无需配置；可用引脚 GPIO2–8、GPIO20–21（GPIO0–1 为触摸焊盘、GPIO9 为 BOOT、GPIO10 为 LED，不可用）。若配置的 I2C 地址无响应，启动时会自动扫描总线查找并保存实际地址（常见 0x3C / 0x3D）。修改 OLED 参数后设备会自动重启。</div>
 
-    <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
-    <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
+    <div class="field">
+      <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
+      <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
+    </div>
 
-    <label for="screenMode">主屏显示</label>
-    <select id="screenMode">
+    <div class="field">
+      <label for="screenMode">主屏显示</label>
+      <select id="screenMode">
       <option value="usage">用量页面（汇总 / 用量 / 趋势）</option>
       <option value="clock">仅时钟</option>
       <option value="face">仅表情</option>
-    </select>
+      </select>
+    </div>
     <div class="hint">选择「仅时钟」或「仅表情」后，平时始终只显示该内容，不显示用量页面、不自动轮播，也不再进入「待机显示」；后台抓取、LED、息屏超时和长按 BOOT 配网照常工作；短按 BOOT 或触摸只唤醒屏幕/立即刷新数据，不翻页。</div>
 
-    <label for="clkTimeout">待机时间（秒，0 = 关闭待机）</label>
-    <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
+    <div class="field">
+      <label for="clkTimeout">待机时间（秒，0 = 关闭待机）</label>
+      <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
+    </div>
 
-    <label for="standbyMode">待机显示</label>
-    <select id="standbyMode">
+    <div class="field">
+      <label for="standbyMode">待机显示</label>
+      <select id="standbyMode">
       <option value="clock">仅时钟</option>
       <option value="face">仅表情</option>
       <option value="both">时钟与表情轮播</option>
-    </select>
+      </select>
+    </div>
 
-    <label for="scrTimeout">息屏时间（秒，0 = 不熄屏）</label>
-    <input type="number" id="scrTimeout" min="0" max="3600" step="5" value="0">
+    <div class="field">
+      <label for="scrTimeout">息屏时间（秒，0 = 不熄屏）</label>
+      <input type="number" id="scrTimeout" min="0" max="3600" step="5" value="0">
+    </div>
 
-    <label for="tzOffset">待机时钟时区（UTC 偏移小时）</label>
-    <input type="number" id="tzOffset" min="-12" max="14" step="1" value="8">
+    <div class="field">
+      <label for="tzOffset">待机时钟时区（UTC 偏移小时）</label>
+      <input type="number" id="tzOffset" min="-12" max="14" step="1" value="8">
+    </div>
 
     <label>显示内容（OLED 页面与字段）</label>
     <div class="checks">
@@ -188,30 +240,38 @@
     <div class="hint">待机显示表情时，每「轮换间隔」在已启用的表情间循环切换（按 开心→飙车→好奇→担心→紧张→晕头转向→睡着 顺序，跳过未勾选项；进入待机先按当前状态选择初始表情；仅启用一种时保持该表情）。「飙车」既作为独立表情参与轮播，也会在开心表情中作为彩蛋偶尔出现；至少保留一种。</div>
   </div>
 
-  <div class="card tab-panel" id="panel-system">
+  <div class="card tab-panel settings-panel" id="panel-system">
     <h2>设备与备份</h2>
 
-    <label for="rotate">OLED 轮换间隔（秒）</label>
-    <input type="number" id="rotate" min="5" max="120" step="1" value="10">
+    <div class="field">
+      <label for="rotate">OLED 轮换间隔（秒）</label>
+      <input type="number" id="rotate" min="5" max="120" step="1" value="10">
+    </div>
 
-    <label for="refresh">数据刷新间隔（秒）</label>
-    <input type="number" id="refresh" min="15" max="3600" step="1" value="60">
+    <div class="field">
+      <label for="refresh">数据刷新间隔（秒）</label>
+      <input type="number" id="refresh" min="15" max="3600" step="1" value="60">
+    </div>
 
-    <label for="langSel">界面语言</label>
-    <select id="langSel">
+    <div class="field">
+      <label for="langSel">界面语言</label>
+      <select id="langSel">
       <option value="zh">中文</option>
       <option value="en">English</option>
-    </select>
+      </select>
+    </div>
 
-    <label for="ledMode">板载 LED</label>
-    <select id="ledMode">
+    <div class="field">
+      <label for="ledMode">板载 LED</label>
+      <select id="ledMode">
       <option value="status">状态指示（跟随用量）</option>
       <option value="off">关闭</option>
       <option value="red">红色常亮</option>
       <option value="green">绿色常亮</option>
       <option value="rainbow">多色闪烁</option>
-    </select>
-    <div class="ledcol">
+      </select>
+    </div>
+    <div class="ledcol field">
       <label for="ledBright">亮度 <span id="ledBrightVal">50%</span></label>
       <input type="range" id="ledBright" min="5" max="100" step="5" value="50">
     </div>
