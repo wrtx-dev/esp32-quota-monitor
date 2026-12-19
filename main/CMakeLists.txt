@@ -12,6 +12,7 @@ idf_component_register(
         "touch.c"
         "web.c"
         "temp.c"
+        "ota.c"
     INCLUDE_DIRS "."
     EMBED_TXTFILES
         "www/index_zh.html"
@@ -32,7 +33,12 @@ idf_component_register(
         esp_timer
         esp_hw_support
         esp_partition
+        app_update
         json
         mbedtls
         lwip
 )
+
+if(FW_VERSION)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE APP_VERSION="${FW_VERSION}")
+endif()

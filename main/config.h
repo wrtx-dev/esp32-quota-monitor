@@ -34,6 +34,13 @@
 #define MAX_ROTATE_SEC 120
 #define WEB_PORT 80
 
+// OTA firmware updates (stable release channel only)
+#define OTA_MANIFEST_URL "https://c3.xwrt.dev/firmware/manifest.json"
+#define OTA_FIRMWARE_BASE_URL "https://c3.xwrt.dev/firmware/"
+#define OTA_CHECK_INTERVAL_SEC 86400
+
 // Application info
 #define APP_NAME "OpenCode Monitor"
-#define APP_VERSION "1.5.2"
+#ifndef APP_VERSION
+#define APP_VERSION "1.6.0"
+#endif

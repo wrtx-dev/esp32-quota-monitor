@@ -30,6 +30,7 @@ CJK_CHARS = (
     "赠金充值"
     "后重"
     "耗尽不会可用"
+    "发布天网页升级"
 )
 # de-duplicate, keep order
 CJK_CHARS = "".join(dict.fromkeys(CJK_CHARS))

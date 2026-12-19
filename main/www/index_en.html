@@ -117,6 +117,9 @@
     .tab-btn { font-size: 12px; padding: 8px 2px; }
     .card { padding: 14px; }
   }
+
+  .ota-box { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .ota-box .bar i { background: var(--primary); }
 </style>
 </head>
 <body>
@@ -282,6 +285,18 @@
     <input type="file" id="importFile" accept=".json,application/json" style="display:none">
     <div class="msg" id="backupMsg"></div>
 
+    <div class="ota-box">
+      <div class="temp-head"><span>Firmware OTA update</span><span class="badge" id="otaBadge">—</span></div>
+      <div class="note" id="otaInfo" style="margin-top:2px">—</div>
+      <div class="bar" id="otaBarWrap" style="display:none;margin-top:8px"><i id="otaBar" style="width:0%"></i></div>
+      <div class="inline" style="margin-top:10px">
+        <button type="button" class="ghost" id="otaCheckBtn">Check for updates</button>
+        <button type="button" class="ghost" id="otaInstallBtn" style="display:none">Install now</button>
+      </div>
+      <div class="msg" id="otaMsg"></div>
+      <div class="hint">Checks the stable release automatically once a day; OTA only offers stable firmware — test builds must be flashed from the website or over USB. A test build with a lower version than the stable release can still OTA to stable. Keep power and network connected while upgrading.</div>
+    </div>
+
     <div class="note">
       Supports OpenCode Go subscriptions (usage meters) and the official DeepSeek API (account balance),
       up to 6 accounts. With multiple accounts the OLED switches page every rotation interval; short-press
@@ -399,6 +414,65 @@ function stateHtml(a) {
   return meterBlock('5-hour window', st.rolling) + meterBlock('Weekly', st.weekly) + meterBlock('Monthly', st.monthly);
 }
 
+
+function applyOta(o) {
+  const badge = $('otaBadge'), info = $('otaInfo'), check = $('otaCheckBtn'), install = $('otaInstallBtn');
+  const barW = $('otaBarWrap'), bar = $('otaBar');
+  if (!badge) return;
+  const st = o.status || 'idle';
+  const busy = st === 'checking' || st === 'downloading' || st === 'verifying' || st === 'rebooting';
+  let badgeText = 'Up to date', badgeCls = 'badge';
+  if (st === 'checking') { badgeText = 'Checking…'; }
+  else if (st === 'downloading') { badgeText = 'Downloading ' + (o.progress || 0) + '%'; badgeCls = 'badge warn'; }
+  else if (st === 'verifying') { badgeText = 'Verifying…'; badgeCls = 'badge warn'; }
+  else if (st === 'rebooting') { badgeText = 'Rebooting…'; badgeCls = 'badge warn'; }
+  else if (st === 'error') { badgeText = 'Failed'; badgeCls = 'badge bad'; }
+  else if (o.available) { badgeText = 'Update available'; badgeCls = 'badge warn'; }
+  badge.textContent = badgeText;
+  badge.className = badgeCls;
+  const lines = [];
+  if (o.available && o.version) lines.push('Stable v' + o.version + ' available (released ' + (o.days || 0) + ' days ago)');
+  if (st === 'error' && o.error) lines.push('Error: ' + o.error);
+  if (!o.available && !busy && st !== 'error') {
+    if ((o.last_check || 0) > 0) lines.push('Current version v' + (cur && cur.fw || '') + ' is the latest stable release');
+    else lines.push('Update check not performed yet');
+  }
+  info.textContent = lines.join('; ') || '—';
+  if (barW && bar) {
+    const showBar = st === 'downloading' || st === 'verifying' || st === 'rebooting';
+    barW.style.display = showBar ? '' : 'none';
+    const pct = st === 'rebooting' ? 100 : (o.progress || 0);
+    bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  }
+  if (check) check.disabled = busy;
+  if (install) {
+    install.style.display = (o.available && !busy) ? '' : 'none';
+    install.disabled = busy;
+  }
+}
+
+$('otaCheckBtn').addEventListener('click', async () => {
+  const m = $('otaMsg'); m.className = 'msg'; m.textContent = 'Requesting update check…';
+  try {
+    const r = await fetch('/ota/check', { method: 'POST' });
+    const j = await r.json();
+    if (!j.ok) throw new Error('failed');
+    m.className = 'msg ok'; m.textContent = 'Checking stable release; status will refresh shortly.';
+    setTimeout(refreshStatus, 1500);
+  } catch (e) { m.className = 'msg err'; m.textContent = 'Check request failed: ' + e.message; }
+});
+$('otaInstallBtn').addEventListener('click', async () => {
+  if (!confirm('Download and install the OTA firmware now? The device will restart; do not cut power.')) return;
+  const m = $('otaMsg'); m.className = 'msg'; m.textContent = 'Starting OTA upgrade…';
+  try {
+    const r = await fetch('/ota/install', { method: 'POST' });
+    const j = await r.json();
+    if (!j.ok) throw new Error('failed');
+    m.className = 'msg ok'; m.textContent = 'Download and upgrade started; the device will restart automatically. Keep it powered.';
+    setTimeout(refreshStatus, 1000);
+  } catch (e) { m.className = 'msg err'; m.textContent = 'Upgrade request failed: ' + e.message; }
+});
+
 function applyStatus(s) {
   cur = s;
   $('fw').textContent = 'v' + s.fw;
@@ -415,6 +489,7 @@ function applyStatus(s) {
   }
   $('metaLine').textContent = metaText;
   drawTempChart(s.temp_history || [], s.temp_c);
+  applyOta(s.ota || {});
 
   const list = $('statusList');
   const accounts = s.accounts || [];

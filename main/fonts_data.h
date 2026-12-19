@@ -18,7 +18,7 @@ typedef struct {
     uint16_t rows[FONT_CJK_SIZE];   // one uint16 per row, top bit = leftmost pixel
 } font_cjk_glyph_t;
 
-#define FONT_CJK_COUNT 48
+#define FONT_CJK_COUNT 54
 extern const font_cjk_glyph_t font_cjk[FONT_CJK_COUNT];
 
 // Returns NULL when the character is not part of the embedded subset.

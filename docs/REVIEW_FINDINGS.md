@@ -217,6 +217,11 @@
 
 ## 功能改进
 
+### [x] U05 OTA 固件升级（仅稳定版通道）+ 网站正式/测试通道 + 屏幕天数提示
+- 位置：`partitions.csv`、`main/ota.c/.h`、`main/main.c`、`main/web.c`、`main/ui.c`、`main/www/index_{zh,en}.html`、`web-flasher/scripts/sync-firmware.sh`、`flasher.js/site.js/build-pages.py`
+- OTA：双 OTA 分区+otadata、启动回滚；每日检查 stable manifest，按三段版本号比较（稳定版同版本高于 `-test` 后缀），HTTPS 流式下载到备用分区并校验 size/SHA-256 后切换重启；主循环在 OTA 任务期间暂停 fetch 任务。网页「设备与备份」可手动检查/安装并显示进度；OLED 在可用页面轮换中加入 OTA 提示页，检测到更新时临时展示 4 秒，显示新版本与“已发布 N 天”。
+- 网站：支持 stable/test 两个固件通道，OTA 只读取 stable；测试版可供网站/USB 手刷；版本号 1.6.0。
+
 ### [x] U04 配置网页 Tab 分区 + 温度曲线
 - 位置：`main/www/index_{zh,en}.html`、`main/temp.c/.h`、`main/web.c`、`main/main.c`
 - 实现：配置网页拆分为「状态 / 账号 / 屏幕与显示 / 设备与备份」四个 Tab，保存按钮固定在设置 Tab 底部；状态 Tab 增加芯片温度曲线（内联 SVG）。温度采样改为每 5 秒一次，保留最近 60 点环形历史，`/status` 返回 `temp_c` 与 `temp_history`。页面已做响应式布局：窄屏单列，≥760px 时加宽容器、设置项两列网格、账号卡片两列、温度曲线加高，移动端/窄屏保持紧凑。

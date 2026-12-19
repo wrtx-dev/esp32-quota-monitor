@@ -17,6 +17,7 @@ Every generated page gets:
 Remember to re-run this script (`npm run pages`) after editing CSS/JS/HTML.
 """
 import hashlib
+import re
 import json
 import os
 import urllib.parse
@@ -35,6 +36,18 @@ def _load_site_config():
 
 
 _CFG = _load_site_config()
+def _load_app_version():
+    path = os.path.join(os.path.dirname(HERE), "main", "config.h")
+    try:
+        src = open(path, encoding="utf-8").read()
+        m = re.search(r'#define APP_VERSION "([^"]+)"', src)
+        return m.group(1) if m else "0.0.0"
+    except OSError:
+        return "0.0.0"
+
+
+FW_VERSION = _load_app_version()
+
 ORIGIN = str(_CFG.get("origin", "https://example.com")).rstrip("/")
 REPO_URL = str(_CFG.get("repo_url", "https://example.com/repo")).rstrip("/")
 SITE_HOST = urllib.parse.urlparse(ORIGIN).netloc or "example.com"
@@ -231,6 +244,7 @@ def write_page(lang, page, body_html, title, desc, keywords, jsonld=None,
             for s, defer, is_module in scripts
         ) + "\n</body>\n</html>\n"
     html = html.replace(PLACEHOLDER_HOST, SITE_HOST).replace(PLACEHOLDER_REPO, REPO_URL)
+    html = html.replace("__FW_VERSION__", FW_VERSION)
     path = os.path.join(ROOT, FILE_PATH[lang][page])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -396,11 +410,20 @@ ZH_HOME = dict(
     <section class="card" id="flash">
       <h2>在线烧录固件</h2>
       <div class="fw-meta">
-        <div><span class="k">固件版本</span><span class="v" data-fw="version">v1.5.2</span></div>
+        <div><span class="k">固件版本</span><span class="v" data-fw="version">v__FW_VERSION__</span></div>
         <div><span class="k">目标芯片</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">固件大小</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
       </div>
+      <div class="fw-channel">
+        <label for="fwChannel">固件通道</label>
+        <select id="fwChannel">
+          <option value="stable">正式版（稳定 / OTA 推送）</option>
+          <option value="test">测试版（仅网站/USB 手动刷写）</option>
+        </select>
+      </div>
+      <p class="hint" id="fwChannelNotice"></p>
+      <p class="hint">正式版用于设备 OTA 升级通道；测试版仅供网站或 USB 手动刷写。设备 OTA 永远只检查正式版；若当前测试版版本号低于正式版，也会提示并允许升级到正式版。</p>
 
       <div class="notice" id="serialNotice" hidden>
         当前浏览器不支持 <strong>Web Serial</strong>。请使用最新版桌面 Chrome、Edge 或 Firefox 打开本页，或<a href="#download">下载固件</a>到本地烧录。
@@ -497,7 +520,7 @@ ZH_HOME = dict(
       <p class="hint">下载从 <code>0x0</code> 起始的合并固件（包含 bootloader、分区表与应用），适合用 <code>esptool.py</code> 或 ESP-IDF 离线烧录。烧录会清空 NVS，完成后需重新配网。</p>
       <div class="actions">
         <a class="btn primary" href="/firmware/esp32-quota-monitor.bin" download data-download>下载 esp32-quota-monitor.bin</a>
-        <a class="btn secondary" href="/firmware/manifest.json" target="_blank" rel="noopener">查看 manifest.json</a>
+        <a class="btn secondary" href="/firmware/manifest.json" data-manifest-link target="_blank" rel="noopener">查看 manifest.json</a>
       </div>
       <h3>使用 esptool.py 本地烧录</h3>
       <pre><code>python -m esptool --chip esp32c3 -b 460800 write_flash 0x0 esp32-quota-monitor.bin</code></pre>
@@ -616,7 +639,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.5.2",
+                "softwareVersion": "__FW_VERSION__",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CNY"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,
@@ -804,11 +827,20 @@ EN_HOME = dict(
     <section class="card" id="flash">
       <h2>Flash firmware online</h2>
       <div class="fw-meta">
-        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v1.5.2</span></div>
+        <div><span class="k">Firmware version</span><span class="v" data-fw="version">v__FW_VERSION__</span></div>
         <div><span class="k">Target chip</span><span class="v" data-fw="chip">ESP32-C3</span></div>
         <div><span class="k">Firmware size</span><span class="v" data-fw="size">—</span></div>
         <div><span class="k">SHA-256</span><span class="v" data-fw="sha">—</span></div>
       </div>
+      <div class="fw-channel">
+        <label for="fwChannel">Firmware channel</label>
+        <select id="fwChannel">
+          <option value="stable">Stable (OTA channel)</option>
+          <option value="test">Test / beta (manual flash only)</option>
+        </select>
+      </div>
+      <p class="hint" id="fwChannelNotice"></p>
+      <p class="hint">Stable is used for device OTA updates; test builds are only available for website/USB flashing. Devices only OTA-check the stable channel — a test build with a lower version than stable is still offered the stable update.</p>
 
       <div class="notice" id="serialNotice" hidden>
         This browser does not support <strong>Web Serial</strong>. Use the latest desktop Chrome, Edge or Firefox,
@@ -906,7 +938,7 @@ EN_HOME = dict(
       <p class="hint">The download is a merged image starting at <code>0x0</code> (bootloader, partition table and application), ready for <code>esptool.py</code> or ESP-IDF. Flashing erases NVS, so WiFi and settings must be configured again afterwards.</p>
       <div class="actions">
         <a class="btn primary" href="/firmware/esp32-quota-monitor.bin" download data-download>Download esp32-quota-monitor.bin</a>
-        <a class="btn secondary" href="/firmware/manifest.json" target="_blank" rel="noopener">View manifest.json</a>
+        <a class="btn secondary" href="/firmware/manifest.json" data-manifest-link target="_blank" rel="noopener">View manifest.json</a>
       </div>
       <h3>Flash locally with esptool.py</h3>
       <pre><code>python -m esptool --chip esp32c3 -b 460800 write_flash 0x0 esp32-quota-monitor.bin</code></pre>
@@ -1025,7 +1057,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
                 "applicationCategory": "DeveloperApplication",
                 "operatingSystem": "Web Browser",
                 "browserRequirements": "Requires Web Serial API (latest Chrome, Edge or Firefox on desktop)",
-                "softwareVersion": "1.5.2",
+                "softwareVersion": "__FW_VERSION__",
                 "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
                 "downloadUrl": ORIGIN + "/firmware/esp32-quota-monitor.bin",
                 "codeRepository": GH,

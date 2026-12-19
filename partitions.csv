@@ -1,8 +1,12 @@
-# Custom partition table for 4MB ESP32-C3 (same layout as singleapp_large plus
-# an 8KB provisioning data partition used by the web flasher to pre-load
-# WiFi/device/account settings. The firmware imports it once and erases it.
+# Custom partition table for 4MB ESP32-C3:
+# - dual OTA app partitions (ota_0/ota_1, 1.5MB each) + otadata for firmware OTA
+# - an 8KB provisioning data partition used by the web flasher to pre-load
+#   WiFi/device/account settings (imported once and erased by the firmware).
+# The merged web-flasher image writes the app at 0x10000 (ota_0).
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,       data, nvs,     0x9000,   0x6000,
 phy_init,  data, phy,     0xF000,   0x1000,
-factory,   app,  factory, 0x10000,  0x177000,
-provision, data, 0x40,    0x188000, 0x2000,
+ota_0,     app,  ota_0,   0x10000,  0x180000,
+ota_1,     app,  ota_1,   0x190000, 0x180000,
+otadata,   data, ota,     0x310000, 0x2000,
+provision, data, 0x40,    0x312000, 0x2000,

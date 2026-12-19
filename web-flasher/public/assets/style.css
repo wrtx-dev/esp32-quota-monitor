@@ -636,3 +636,8 @@ input:focus, select:focus {
 @media (max-width: 600px) {
   .ssd1306-emphasis { font-size: 18px; }
 }
+
+/* ---------- firmware channel selector ---------- */
+.fw-channel { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 12px 0 4px; font-size: 13px; color: var(--muted); }
+.fw-channel label { font-weight: 600; }
+.fw-channel select { font: inherit; font-size: 13px; color: var(--text); background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; }

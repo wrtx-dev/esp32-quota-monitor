@@ -297,6 +297,39 @@ void ui_clock_screen(int tz_offset, const char *summary)
     display_flush();
 }
 
+void ui_ota_screen(uint8_t lang, const char *new_version, int days)
+{
+    display_clear();
+    display_text_ascii_12_centered(3, "OTA UPDATE");
+
+    char ver[32];
+    if (new_version && new_version[0]) {
+        if (new_version[0] == 'v' || new_version[0] == 'V')
+            snprintf(ver, sizeof(ver), "%s", new_version);
+        else
+            snprintf(ver, sizeof(ver), "v%s", new_version);
+    } else {
+        snprintf(ver, sizeof(ver), "v?");
+    }
+    if (display_ascii_width(ver, 2) <= OLED_WIDTH - 2) {
+        display_text_ascii_centered(16, ver, 2);
+    } else {
+        display_text_ascii_centered(20, ver, 1);
+    }
+
+    char line[40];
+    if (lang == LANG_ZH) {
+        snprintf(line, sizeof(line), "已发布 %d 天", days < 0 ? 0 : days);
+        draw_mixed_centered(30, line);
+        display_text_cjk_centered(46, "网页升级");
+    } else {
+        snprintf(line, sizeof(line), "%d DAYS AGO", days < 0 ? 0 : days);
+        draw_mixed_centered(30, line);
+        display_text_ascii_centered(52, "WEB UI TO UPDATE", 1);
+    }
+    display_flush();
+}
+
 // ---------------------------------------------------------------------------
 // Overview page
 // ---------------------------------------------------------------------------

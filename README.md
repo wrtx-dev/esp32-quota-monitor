@@ -122,9 +122,11 @@
       偶尔出现；至少保留一种（设备网页与烧录配置均可设置）
     - 显示内容：汇总页 / 趋势页 / OpenCode 的 5 小时、每周、每月行 / DeepSeek 赠金充值明细（复选框，
       至少保留一个 OpenCode 窗口行）
+    - **OTA 固件升级**：每日自动检查正式版 `manifest.json`（OTA 使用其中的 `ota_file`/`ota_size`/`ota_sha256` 纯应用镜像；网站烧录使用合并镜像 `file`/`size`/`sha256`），有新正式版时在 OLED 显示提示页（新版本号 + 已发布 N 天），设备网页「设备与备份」可检查更新/立即升级；HTTPS 下载到备用 OTA 分区，校验大小与 SHA-256 后切换启动分区并重启，带启动回滚保护；**只推送正式版**，测试版仅网站/USB 手动刷写；若当前测试版版本号低于正式版（或同版本 `-test` 后缀），也可 OTA 到正式版
     - **配置备份/恢复**：设备网页提供导出/导入配置 JSON（不含 WiFi 密码与 API Key；导入时按账号类型/名称或同下标沿用已有 Key，无法匹配的账号留空 Key 供重新填写；OLED 参数变化会自动重启）
     - **芯片温度检测与曲线**：内部温度传感器每 5 秒更新，`/status` 返回 `temp_c` 与最近 5 分钟（60 点）`temp_history`；设备网页采用响应式分页布局（状态 / 账号 / 屏幕与显示 / 设备与备份；桌面端自动两列，「状态」页显示实时温度曲线与最高/最低值，≥70°C 标注偏高
     - 保存后**无需重启**：写入 NVS 后主循环立刻按新配置重新抓取全部账号并刷新 OLED
+- **OTA 分区**：`partitions.csv` 使用双 OTA 应用分区（`ota_0`/`ota_1` 各 1.5MB）+ `otadata`，首次启用需通过网页/USB 完整烧录一次新分区表；之后支持在线 OTA 自动升级与启动回滚。
 - **NVS 持久化**：WiFi、账号列表（类型/名称/Key）、刷新间隔、轮换间隔、语言、LED、OLED 地址/引脚、屏幕与显示内容、待机表情等（明文存储，请勿用于共享设备）。
   旧固件的单 Key 配置会自动迁移为第一个 OpenCode 账号。完整可配置项、默认值与生效方式见下方「可配置项一览」。
 
@@ -213,7 +215,7 @@ tools/
   gen_fonts.py      重新生成 main/fonts_data.c（需要 pillow 与一个中文 TTF/TTC）
   font8x8_basic.h   公共领域 8×8 ASCII 字体源
 sdkconfig.defaults  默认构建配置
-partitions.csv      自定义分区表（nvs / phy_init / factory 1500K / provision 8KB @ 0x188000）
+partitions.csv      自定义分区表（nvs / phy_init / ota_0 1.5MB / ota_1 1.5MB / otadata 8KB / provision 8KB @ 0x312000）
 ```
 
 ### 重新生成中文字体
@@ -233,6 +235,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 - `GET /scan`：触发 WiFi 扫描，返回 `{"networks":[{"ssid","rssi","secure"}]}`
 - `GET /backup`：导出配置备份 JSON（`format: "ocmon-backup"`, `version: 1`，含屏幕/LED/显示内容/账号类型名称；**不含 WiFi 密码与 API Key**，仅标注 `has_key`）；仅联网模式可用
 - `POST /restore`：导入 `/backup` 生成的备份（同样不含凭据）：账号按类型/名称（或同下标同类型）沿用设备已有 Key，无法匹配的账号保留占位需重新填写 Key；修改 OLED 地址/引脚会自动重启，仅联网模式可用
+- `POST /ota/check` / `POST /ota/install`：触发正式版更新检查 / 下载安装 OTA（仅联网模式；进度见 `/status.ota`）
 - `POST /save`：
   - 配网模式（表单 `application/x-www-form-urlencoded`）：`ssid, pass` → 保存 WiFi 后约 1.2 秒重启
   - 联网模式（JSON）：立即保存生效，不重启
@@ -302,5 +305,5 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 - 没有 SNTP 对时（刚开机还没同步 NTP）时，重置倒计时显示 `--`，百分比仍正常显示。
 - 账号由独立 fetch 任务逐个抓取（每次刷新周期内每个账号一次 HTTPS 请求，TLS 不阻塞主任务），单个账号失败 15 秒后重试，不影响其他账号与屏幕刷新。
 - 配置（含 API Key）明文保存在设备 NVS；Web 配置为 HTTP 明文，请仅在可信局域网使用。
-- 未实现 OTA 与多 WiFi 记忆；OLED 仅内嵌固定中文子集，账号名称请使用英文 / 数字。
+- 仅支持单个 WiFi 记忆（换网需长按 BOOT 配网或网页烧录配置）；OLED 仅内嵌固定中文子集，账号名称请使用英文 / 数字；OTA 只检查正式版通道（测试版需网站/USB 刷写）。
 - 趋势历史仅保存在 RAM（每账号 36 个样本，重启后清空）；预测为线性外推，仅供参考。

@@ -37,6 +37,9 @@ void ui_message_screen(uint8_t lang, ui_msg_t msg, const char *sub);
 // Provisioning (SoftAP) screen: SSID, password and portal IP.
 void ui_portal_screen(const char *ap_ssid);
 
+// OTA update notice screen showing the new version and release age in days.
+void ui_ota_screen(uint8_t lang, const char *new_version, int days);
+
 // Standby clock: date, big 24px time and a one-line summary.
 void ui_clock_screen(int tz_offset, const char *summary);
 

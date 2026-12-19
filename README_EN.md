@@ -141,10 +141,12 @@ This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)
       on the LAN page and while flashing)
     - display content: overview / trend page / OpenCode 5-hour, weekly, monthly rows /
       DeepSeek granted-top-up split (checkboxes; at least one OpenCode meter row stays enabled)
+    - **OTA firmware updates**: checks the stable `manifest.json` automatically once a day (OTA uses the app-only `ota_file`/`ota_size`/`ota_sha256`; web flashing uses the merged `file`/`size`/`sha256`); when a newer stable release exists the OLED shows an update notice (new version + released N days ago) and the device web page (System & backup) offers check/install; downloads over HTTPS to the spare OTA partition, verifies size and SHA-256, switches the boot partition and reboots with rollback protection. **Only stable firmware is offered via OTA**; test builds are manual website/USB flashing only — a test build with a lower version than stable (or a `-test` suffix of the same version) can still OTA to stable
     - **Configuration backup/restore**: export/import a JSON backup on the device web page (WiFi password and API keys are never included; on import accounts reuse existing keys by matching type/name or same index/type, unmatched accounts keep an empty key placeholder; OLED changes restart the device)
     - **Chip temperature & chart**: the internal sensor updates every 5 s; `/status` reports `temp_c` and `temp_history` (60 points over the last 5 minutes); the device web page uses a responsive tab layout (Status / Accounts / Display / System & backup; two-column cards on desktop) and the Status tab shows a live temperature chart with min/max values (marked high at ≥70°C)
     - saving requires **no restart**: the settings are written to NVS and the main loop immediately refetches
       all accounts and refreshes the OLED
+- **OTA partitions**: `partitions.csv` uses dual OTA app partitions (`ota_0`/`ota_1`, 1.5MB each) + `otadata`; enabling this on an existing board needs one full website/USB flash with the new partition table, after which online OTA updates and boot rollback work.
 - **NVS persistence**: WiFi, account list (type/name/key), refresh interval, rotation interval, language, LED,
   OLED address/pins, screen & display content, standby expressions, etc. (stored in plain text — do not use on
   shared devices). A legacy single-key config is migrated into the first OpenCode account automatically. See the
@@ -247,7 +249,7 @@ tools/
   gen_fonts.py      regenerates main/fonts_data.c (needs pillow and a CJK TTF/TTC)
   font8x8_basic.h   public-domain 8×8 ASCII font source
 sdkconfig.defaults  default build configuration
-partitions.csv      custom partition table (nvs / phy_init / factory 1500K / provision 8KB @ 0x188000)
+partitions.csv      custom partition table (nvs / phy_init / ota_0 1.5MB / ota_1 1.5MB / otadata 8KB / provision 8KB @ 0x312000)
 ```
 
 ### Regenerating the CJK font
@@ -267,6 +269,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 - `GET /scan`: triggers a WiFi scan, returns `{"networks":[{"ssid","rssi","secure"}]}`
 - `GET /backup`: exports a configuration backup JSON (`format: "ocmon-backup"`, `version: 1`, including screen/LED/display settings and account types/names; **no WiFi password or API keys**, only `has_key`); LAN mode only
 - `POST /restore`: imports a `/backup` file (no credentials): accounts reuse existing keys by matching type/name (or same index/type); unmatched accounts keep an empty key placeholder for later entry; OLED address/pin changes restart automatically; LAN mode only
+- `POST /ota/check` / `POST /ota/install`: trigger a stable update check / download and install OTA (LAN mode only; progress in `/status.ota`)
 - `POST /save`:
   - AP mode (`application/x-www-form-urlencoded` form): `ssid, pass` → saves WiFi and restarts after ~1.2 s
   - STA mode (JSON): saved and applied immediately, no restart
@@ -345,7 +348,7 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
   after 15 seconds without blocking the others.
 - Configuration (including API keys) is stored in plain text in device NVS; the web configuration is plain HTTP —
   use it only on a trusted LAN.
-- No OTA or multiple-WiFi memory; the OLED embeds a fixed Chinese glyph subset, so use English / digits for
+- Only one WiFi network is remembered (use BOOT setup or flash-time provisioning to change it); the OLED embeds a fixed Chinese glyph subset, so use English / digits for
   account names.
 - Trend history lives in RAM only (36 samples per account, cleared on reboot); predictions are linear
   extrapolations for reference only.

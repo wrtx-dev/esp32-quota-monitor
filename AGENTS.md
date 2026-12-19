@@ -47,6 +47,7 @@
 | `main/touch.c/.h` | PCB2 触摸焊盘软件 RC 电容检测（TP1=GPIO0、TP2=GPIO1；ESP32-C3 无硬件触摸外设，内部上拉充电时间测量 + 基线校准/去抖） |
 | `main/provision.c/.h` | 烧录配置导入：读取 `provision` 分区（`OCPV` 头 + JSON + CRC32）→ `settings_set()` 写入 NVS → 擦除分区 |
 | `main/web.c/.h` | HTTP 服务器（`/`、`/status`、`/scan`、`/save`、`/backup`、`/restore`）、Captive DNS、账号结果快照 |
+| `main/ota.c/.h` | OTA 升级：`ota_init()` 加载 NVS 缓存并标记当前镜像有效（`esp_ota_mark_app_valid_cancel_rollback`）；每日/手动请求检查正式版 `https://c3.xwrt.dev/firmware/manifest.json`（只接受 `channel=stable`，按版本号比较，stable 同版本高于 `-test` 后缀）；一次性任务下载到备用 `ota_0/ota_1` 分区、SHA-256/大小校验、`esp_ota_set_boot_partition` 重启；主循环在 OTA 任务期间暂停 fetch 任务 |
 | `main/temp.c/.h` | 内部温度传感器（ESP32-C3 TSENS，`esp_driver_tsens`）：`temp_init()`/`temp_update()` 每 5 秒更新缓存并追加 60 点环形历史（最近 5 分钟），`temp_get_celsius()`/`temp_history_snapshot()` 供 `/status` 读取（`temp_c` 可 null、`temp_history` 数组） |
 | `main/www/portal_{zh,en}.html` | AP 配网页（仅 WiFi），通过 EMBED_TXTFILES 嵌入 |
 | `main/www/index_{zh,en}.html` | STA 设置页（多账号状态 + 账号编辑 + LED/间隔/语言），通过 EMBED_TXTFILES 嵌入 |
@@ -102,6 +103,7 @@
 - 新增或修改字段必须同步：`settings.h`（结构体与默认值）→ `settings.c`（读写与范围校验）→ `web.c`（`/status` 与 `POST /save`；如有配置备份需同步 `apply_settings_json`/`backup_handler`）→ 中英文 `index_*.html` → `README.md` / `README_EN.md` / 本文件。
 - 账号整块以 blob 存取；保留旧单 Key（NVS 键 `key`）迁移为第一个 OpenCode 账号的逻辑。
 - API Key 明文存于 NVS，但**不得回传给网页**：只返回 `key_hint`，编辑时用 `old` 下标沿用旧 Key。
+- 分区（`partitions.csv`，4MB）：`nvs`（0x9000/24KB）、`phy_init`（0xF000/4KB）、`ota_0`（0x10000/1.5MB）、`ota_1`（0x190000/1.5MB）、`otadata`（0x310000/8KB）、`provision`（0x312000/8KB）。合并固件写入 0x0（bootloader+分区表+app@0x10000+ota_data_initial@0x310000）；首次升级到 OTA 分区布局需网页/USB 完整烧录一次，之后 OTA 写入另一 app 分区。
 - 上下限：`MAX_ACCOUNTS=6`，刷新 15–3600s，轮换 5–120s（默认 10），LED 亮度 5–100%，对比度 20–255（默认 207），待机时钟/息屏 0–3600s（默认 30/0），时区 -12..14（默认 8）；OLED 配置 `oled_addr`（默认 0x3C，范围 0x08–0x77）、`oled_sda`/`oled_scl`（默认 4/5，合法引脚 GPIO2–8、GPIO20–21，保留 GPIO0/1 触摸、GPIO9 BOOT、GPIO10 LED，且不相同，VCC/GND 固定 3V3/GND 不配置），由 `settings_valid_oled()` 校验。
 
 ### LED（`led.c` / `main.c`）
@@ -111,17 +113,19 @@
 
 ### Web（`web.c` / `www/*.html`）
 - 四份页面：`portal_{zh,en}.html`（AP 配网，仅 WiFi）与 `index_{zh,en}.html`（STA 监视器设置）；中英文页面、内联 CSS/JS 必须成对同步修改。
-- `GET /` 依据当前模式与 `?lang=en|zh` 返回对应页面；`GET /status` 返回状态 JSON；`GET /scan` 扫描 WiFi；`POST /save`：
+- `GET /` 依据当前模式与 `?lang=en|zh` 返回对应页面；`GET /status` 返回状态 JSON（含 `temp_c`/`temp_history` 与 `ota{available,version,days,size,progress,status,error}`）；`GET /scan` 扫描 WiFi；`POST /ota/check` / `POST /ota/install` 触发 OTA 检查/安装（仅联网模式，配网 AP 返回 403）；`POST /save`：
   - AP 模式：`application/x-www-form-urlencoded` 表单 `ssid, pass` → 保存后约 1.2 秒重启；
   - STA 模式：JSON `{refresh, rotate, lang, led:{mode, brightness}, screen:{contrast, mode, clock, standby, off, tz}, display:{overview, trend, rolling, weekly, monthly, ds_breakdown}, accounts:[{type,name,key,old}]}` → 立即生效不重启；`key` 为空且 `old` 有效时沿用旧 Key，`old:null` 时必须提供 `key`；`display` 全关时强制开启 `rolling`；`screen.mode` 取 `usage`/`clock`/`face`；`screen.standby` 取 `clock`/`face`/`both`。
 - `GET /backup`（仅联网模式，配网 AP 返回 403）：导出配置备份 JSON `format:"ocmon-backup", version:1, fw, settings{refresh,rotate,lang,led,oled,face,display,screen{...mode...},accounts[{type,name,has_key}]}`；**绝不包含 WiFi 密码与 API Key**。
 - `POST /restore`（仅联网模式，配网 AP 返回 403，限 2048B body）：校验 `format/version/settings` 后用与 `/save` 相同的 `apply_settings_json()` 解析；账号无 `key` 时优先按同类型同名称、否则同下标同类型沿用旧 Key，未匹配则保留空 Key 占位；成功后置配置变更标志（OLED 参数变化由主循环重启）。备份导入导出页面由 `index_{zh,en}.html` 提供。
 - Captive DNS 对任意 A 查询返回 AP IP；404 处理在 AP 模式下跳转 `http://192.168.4.1/`，STA 模式跳转 `/`。
 - 页面只使用相对路径 `fetch`，不引入外部 CDN/字体/脚本（设备离线可用）。
+- 配置页为响应式 Tab 布局（状态/账号/屏幕与显示/设备与备份；桌面端双列），状态页显示芯片温度曲线，设备页含 OTA 检查/安装与配置备份导入导出。
 
 ### 烧录配置导入（`provision.c`）
 
-- 网页在线烧录可选的“烧录时写入配置”由 flasher 在浏览器本地生成 blob（`OCPV` magic + version 1 + 长度 + JSON 的 CRC-32），写入 `provision` 分区（0x188000，8KB，独立于合并镜像，作为第二段 `fileArray` 用 esptool-js 写入）。
+- **OTA 更新**：`ota.c` 每日（`OTA_CHECK_INTERVAL_SEC=86400`）或网页手动检查 `https://c3.xwrt.dev/firmware/manifest.json`，只接受 `channel=stable`；版本比较打印 `APP_VERSION` 数值三段，同数值无后缀正式版 > `-test` 等预发布后缀；有更新时主循环暂停 fetch 任务启动一次性 OTA 任务，下载到 `esp_ota_get_next_update_partition()`，校验 size/SHA-256 后 `esp_ota_set_boot_partition()` 重启，失败保留旧固件；启用 `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`，`app_main` 在 Web 启动后调用 `ota_mark_valid()`。OLED 在可用页面轮换末尾增加 OTA 提示页，并在检测到更新时临时显示 4 秒提示页（显示新版本与“已发布 N 天”）；纯时钟/表情模式在检测到更新时也临时显示该提示。网站固件通道：正式版 `web-flasher/public/firmware/`、测试版 `web-flasher/public/firmware/test/`（`sync-firmware.sh [stable|test] [version]`）；页面可选正式/测试通道手动刷写，OTA 只读正式 manifest。
+- 网页在线烧录可选的“烧录时写入配置”由 flasher 在浏览器本地生成 blob（`OCPV` magic + version 1 + 长度 + JSON 的 CRC-32），写入 `provision` 分区（0x312000，8KB，独立于合并镜像；烧录时由 flasher 把 provision blob 合并进从 0x0 起始的单份镜像）。
 - Blob 格式：偏移 0..3 `"OCPV"`，4 版本=1，5..7 保留，8..11 payload 长度（u32 LE，≤8176 = 8KB 分区减 16 字节头），12..15 CRC-32（zlib/ISO-HDLC，小端），16.. UTF-8 JSON；JSON 字段与 `web.c` 的 `POST /save` 同一结构：`wifi{ssid,pass}`、`oled{addr,sda,scl}`、`face{idle,happy,worried,stressed,dizzy,sleepy,racing}`、`lang`、`refresh`、`rotate`、`led{mode,brightness}`、`screen{contrast,mode,clock,standby,off,tz}`、`display{overview,trend,rolling,weekly,monthly,ds_breakdown}`、`accounts[{type,name,key}]`（空 key 条目忽略；也可只填部分字段，缺失项保留 NVS/默认值）。
 - `app_main()` 顺序：`settings_init()` → `provision_import_and_clear()` → `display_init(cfg.oled_addr, cfg.oled_sda, cfg.oled_scl)`（因此烧录配置里的 OLED 地址/引脚在首次启动即生效）→ `wifi_init()`…；`display_init` 失败仅记录日志并继续（无屏仍可通过网页修改配置）。
 - `app_main()` 在 `settings_init()` 之后调用 `provision_import_and_clear()`：空白分区直接忽略；magic/长度/CRC/JSON 任一不合法则记录日志并清除分区（安全回退到配网/默认设置）；成功则 `settings_set()` 后立即擦除整个分区，避免凭据残留在裸分区；若 `settings_set()` 或 payload 读取失败则保留分区以便下次启动重试（并记录日志）。分区表变更后必须同步 `web-flasher/scripts/sync-firmware.sh`（读取本仓库 `partitions.csv` 输出 `provision_offset` / `provision_size` 到 manifest）。

@@ -21,3 +21,4 @@ NOTES.local.md
 # generated firmware artifacts (scripts/sync-firmware.sh)
 /public/firmware/*.bin
 /public/firmware/manifest.json
+/public/firmware/test/

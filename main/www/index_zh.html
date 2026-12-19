@@ -117,6 +117,9 @@
     .tab-btn { font-size: 12px; padding: 8px 2px; }
     .card { padding: 14px; }
   }
+
+  .ota-box { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .ota-box .bar i { background: var(--primary); }
 </style>
 </head>
 <body>
@@ -282,6 +285,18 @@
     <input type="file" id="importFile" accept=".json,application/json" style="display:none">
     <div class="msg" id="backupMsg"></div>
 
+    <div class="ota-box">
+      <div class="temp-head"><span>固件 OTA 升级</span><span class="badge" id="otaBadge">—</span></div>
+      <div class="note" id="otaInfo" style="margin-top:2px">—</div>
+      <div class="bar" id="otaBarWrap" style="display:none;margin-top:8px"><i id="otaBar" style="width:0%"></i></div>
+      <div class="inline" style="margin-top:10px">
+        <button type="button" class="ghost" id="otaCheckBtn">检查更新</button>
+        <button type="button" class="ghost" id="otaInstallBtn" style="display:none">立即升级</button>
+      </div>
+      <div class="msg" id="otaMsg"></div>
+      <div class="hint">每日自动检查正式版更新；OTA 只推送正式版，测试版请通过网站或 USB 手动刷入。若设备当前测试版版本低于正式版，也可 OTA 到正式版。升级时请保持供电与网络连接。</div>
+    </div>
+
     <div class="note">
       支持 OpenCode Go 订阅（用量百分比）和 DeepSeek 官方 API（账户余额），最多 6 个账号；
       多个账号时 OLED 每「轮换间隔」自动切换一页，也可短按 BOOT 手动翻页——手动翻页后会暂停自动轮播，
@@ -398,6 +413,65 @@ function stateHtml(a) {
   return meterBlock('5 小时窗口', st.rolling) + meterBlock('每周', st.weekly) + meterBlock('每月', st.monthly);
 }
 
+
+function applyOta(o) {
+  const badge = $('otaBadge'), info = $('otaInfo'), check = $('otaCheckBtn'), install = $('otaInstallBtn');
+  const barW = $('otaBarWrap'), bar = $('otaBar');
+  if (!badge) return;
+  const st = o.status || 'idle';
+  const busy = st === 'checking' || st === 'downloading' || st === 'verifying' || st === 'rebooting';
+  let badgeText = '已是最新', badgeCls = 'badge';
+  if (st === 'checking') { badgeText = '检查中…'; }
+  else if (st === 'downloading') { badgeText = '下载 ' + (o.progress || 0) + '%'; badgeCls = 'badge warn'; }
+  else if (st === 'verifying') { badgeText = '校验中…'; badgeCls = 'badge warn'; }
+  else if (st === 'rebooting') { badgeText = '重启中…'; badgeCls = 'badge warn'; }
+  else if (st === 'error') { badgeText = '失败'; badgeCls = 'badge bad'; }
+  else if (o.available) { badgeText = '可升级'; badgeCls = 'badge warn'; }
+  badge.textContent = badgeText;
+  badge.className = badgeCls;
+  const lines = [];
+  if (o.available && o.version) lines.push('发现正式版 v' + o.version + '（已发布 ' + (o.days || 0) + ' 天）');
+  if (st === 'error' && o.error) lines.push('错误：' + o.error);
+  if (!o.available && !busy && st !== 'error') {
+    if ((o.last_check || 0) > 0) lines.push('当前版本 v' + (cur && cur.fw || '') + ' 已是最新正式版');
+    else lines.push('尚未检查更新');
+  }
+  info.textContent = lines.join('；') || '—';
+  if (barW && bar) {
+    const showBar = st === 'downloading' || st === 'verifying' || st === 'rebooting';
+    barW.style.display = showBar ? '' : 'none';
+    const pct = st === 'rebooting' ? 100 : (o.progress || 0);
+    bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  }
+  if (check) check.disabled = busy;
+  if (install) {
+    install.style.display = (o.available && !busy) ? '' : 'none';
+    install.disabled = busy;
+  }
+}
+
+$('otaCheckBtn').addEventListener('click', async () => {
+  const m = $('otaMsg'); m.className = 'msg'; m.textContent = '正在请求检查更新…';
+  try {
+    const r = await fetch('/ota/check', { method: 'POST' });
+    const j = await r.json();
+    if (!j.ok) throw new Error('failed');
+    m.className = 'msg ok'; m.textContent = '已开始检查正式版更新，稍后自动刷新结果。';
+    setTimeout(refreshStatus, 1500);
+  } catch (e) { m.className = 'msg err'; m.textContent = '检查请求失败：' + e.message; }
+});
+$('otaInstallBtn').addEventListener('click', async () => {
+  if (!confirm('确认下载并安装 OTA 固件？设备将自动重启，期间请勿断电。')) return;
+  const m = $('otaMsg'); m.className = 'msg'; m.textContent = '正在开始 OTA 升级…';
+  try {
+    const r = await fetch('/ota/install', { method: 'POST' });
+    const j = await r.json();
+    if (!j.ok) throw new Error('failed');
+    m.className = 'msg ok'; m.textContent = '已开始下载并升级，设备完成后会自动重启，请保持供电。';
+    setTimeout(refreshStatus, 1000);
+  } catch (e) { m.className = 'msg err'; m.textContent = '升级请求失败：' + e.message; }
+});
+
 function applyStatus(s) {
   cur = s;
   $('fw').textContent = 'v' + s.fw;
@@ -414,6 +488,7 @@ function applyStatus(s) {
   }
   $('metaLine').textContent = metaText;
   drawTempChart(s.temp_history || [], s.temp_c);
+  applyOta(s.ota || {});
 
   const list = $('statusList');
   const accounts = s.accounts || [];

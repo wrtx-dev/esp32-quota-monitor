@@ -2,6 +2,7 @@
 #include "config.h"
 #include "settings.h"
 #include "temp.h"
+#include "ota.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -304,6 +305,26 @@ static esp_err_t status_handler(httpd_req_t *req)
             cJSON_AddItemToArray(th, cJSON_CreateNumber((double)hist[i]));
         }
     }
+    ota_info_t oi;
+    ota_get_info(&oi);
+    cJSON *otaj = cJSON_AddObjectToObject(root, "ota");
+    cJSON_AddBoolToObject(otaj, "available", oi.available);
+    cJSON_AddStringToObject(otaj, "version", oi.version);
+    cJSON_AddNumberToObject(otaj, "days", oi.days);
+    cJSON_AddNumberToObject(otaj, "size", oi.size);
+    cJSON_AddNumberToObject(otaj, "progress", oi.progress);
+    cJSON_AddNumberToObject(otaj, "last_check", oi.last_check);
+    const char *ost = "idle";
+    switch (oi.status) {
+    case OTA_STATUS_CHECKING: ost = "checking"; break;
+    case OTA_STATUS_DOWNLOADING: ost = "downloading"; break;
+    case OTA_STATUS_VERIFYING: ost = "verifying"; break;
+    case OTA_STATUS_ERROR: ost = "error"; break;
+    case OTA_STATUS_REBOOTING: ost = "rebooting"; break;
+    default: ost = "idle"; break;
+    }
+    cJSON_AddStringToObject(otaj, "status", ost);
+    cJSON_AddStringToObject(otaj, "error", oi.error);
 
     cJSON *led = cJSON_AddObjectToObject(root, "led");
     const char *led_mode = "status";
@@ -1034,6 +1055,38 @@ static esp_err_t restore_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t ota_check_handler(httpd_req_t *req)
+{
+    web_note_activity();
+    if (s_state_portal()) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
+    }
+    ota_request_check();
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, "{\"ok\":true}");
+    return ESP_OK;
+}
+
+static esp_err_t ota_install_handler(httpd_req_t *req)
+{
+    web_note_activity();
+    if (s_state_portal()) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_sendstr(req, "{\"ok\":false}");
+        return ESP_OK;
+    }
+    bool ok = ota_request_install();
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    return ESP_OK;
+}
+
 // ---------------------------------------------------------------------------
 // Pages
 // ---------------------------------------------------------------------------
@@ -1093,7 +1146,7 @@ void web_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = WEB_PORT;
-    config.max_uri_handlers = 8;
+    config.max_uri_handlers = 10;
     config.stack_size = 10240;
     config.lru_purge_enable = true;
 
@@ -1109,6 +1162,10 @@ void web_start(void)
     const httpd_uri_t uri_backup = { .uri = "/backup", .method = HTTP_GET, .handler = backup_handler };
     const httpd_uri_t uri_restore = { .uri = "/restore", .method = HTTP_POST,
                                       .handler = restore_handler };
+    const httpd_uri_t uri_ota_check = { .uri = "/ota/check", .method = HTTP_POST,
+                                        .handler = ota_check_handler };
+    const httpd_uri_t uri_ota_install = { .uri = "/ota/install", .method = HTTP_POST,
+                                          .handler = ota_install_handler };
     const httpd_uri_t uri_favicon = { .uri = "/favicon.ico", .method = HTTP_GET,
                                       .handler = favicon_handler };
 
@@ -1118,6 +1175,8 @@ void web_start(void)
     httpd_register_uri_handler(s_server, &uri_save);
     httpd_register_uri_handler(s_server, &uri_backup);
     httpd_register_uri_handler(s_server, &uri_restore);
+    httpd_register_uri_handler(s_server, &uri_ota_check);
+    httpd_register_uri_handler(s_server, &uri_ota_install);
     httpd_register_uri_handler(s_server, &uri_favicon);
     httpd_register_err_handler(s_server, HTTPD_404_NOT_FOUND, not_found_handler);
     web_note_activity();

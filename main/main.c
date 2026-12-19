@@ -29,6 +29,7 @@
 #include "web.h"
 #include "provision.h"
 #include "temp.h"
+#include "ota.h"
 
 static const char *TAG = "main";
 
@@ -436,6 +437,8 @@ static volatile bool s_fetch_active;
 static volatile bool s_fetch_net_ok;
 static volatile bool s_fetch_refresh_now;
 static volatile bool s_fetch_busy;
+static volatile bool s_fetch_pause_req;
+static volatile bool s_fetch_paused;
 static TaskHandle_t s_fetch_task;
 static settings_t s_fetch_cfg;
 
@@ -506,6 +509,14 @@ static void fetch_task(void *arg)
     bool was_active = false;
 
     while (1) {
+        if (s_fetch_pause_req) {
+            s_fetch_paused = true;
+            while (s_fetch_pause_req) vTaskDelay(pdMS_TO_TICKS(20));
+            s_fetch_paused = false;
+            was_active = false;
+            next_cycle_ms = now_ms();
+            continue;
+        }
         if (!s_fetch_active) {
             was_active = false;
             fetch_task_sleep(500);
@@ -554,6 +565,10 @@ static void fetch_task(void *arg)
                 break;
             }
 
+            if (s_fetch_pause_req) {
+                restart = true;
+                break;
+            }
             account_result_t work;
             bool stale = false;
             xSemaphoreTake(s_data_lock, portMAX_DELAY);
@@ -791,7 +806,7 @@ static void build_clock_summary(const settings_t *cfg, const account_result_t *r
 }
 
 static void render_page(uint8_t lang, const settings_t *cfg, const account_result_t *results,
-                        uint8_t page, bool net, bool animate)
+                        uint8_t page, bool net, bool animate, uint8_t page_total)
 {
     if (cfg->account_count == 0) {
         char ip[16];
@@ -804,9 +819,10 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
         return;
     }
     uint8_t flags = cfg->display_flags;
-    uint8_t tp = total_pages(cfg->account_count, flags);
-    if (tp == 0) return;
-    if (page >= tp) page = 0;
+    uint8_t base_pages = total_pages(cfg->account_count, flags);
+    if (base_pages == 0) return;
+    if (page_total == 0) return;
+    if (page >= base_pages || page >= page_total) page = 0;
 
     page_kind_t kind;
     uint8_t ai;
@@ -814,22 +830,22 @@ static void render_page(uint8_t lang, const settings_t *cfg, const account_resul
 
     if (animate) display_alt_begin();
     if (kind == PAGE_SUMMARY) {
-        ui_summary_screen(lang, cfg, results, page, tp);
+        ui_summary_screen(lang, cfg, results, page, page_total);
     } else {
         const account_t *acc = &cfg->accounts[ai];
         const account_result_t *r = &results[ai];
         if (kind == PAGE_USAGE) {
             if (r->err == USAGE_OK) {
                 if (acc->type == ACC_TYPE_DEEPSEEK) {
-                    ui_deepseek_screen(lang, acc->name, page, tp, r, flags);
+                    ui_deepseek_screen(lang, acc->name, page, page_total, r, flags);
                 } else {
-                    ui_usage_screen(lang, acc->name, page, tp, r, flags);
+                    ui_usage_screen(lang, acc->name, page, page_total, r, flags);
                 }
             } else {
-                ui_error_from_usage(lang, acc->name, page, tp, r);
+                ui_error_from_usage(lang, acc->name, page, page_total, r);
             }
         } else {
-            ui_trend_screen(lang, acc->name, page, tp, acc->type, r, &s_ui_hist[ai]);
+            ui_trend_screen(lang, acc->name, page, page_total, acc->type, r, &s_ui_hist[ai]);
         }
     }
     if (animate) display_alt_slide(6, 18);
@@ -877,6 +893,10 @@ static void monitor_loop(void)
     uint32_t last_net_report = start_ms;
     uint32_t last_touch_scan = start_ms;
     uint32_t last_temp_update = start_ms;
+    bool ota_fetch_paused = false;
+    ota_job_t ota_pending_job = OTA_JOB_NONE;
+    bool ota_prev_available = false;
+    uint32_t ota_notice_until = 0;
     bool first = true;
     bool net_state = true;
     bool animate_next = false;
@@ -900,9 +920,27 @@ static void monitor_loop(void)
         if (cfg_changed) settings_get(&cfg);
         uint8_t lang = cfg.lang;
         uint8_t count = cfg.account_count;
-        uint8_t tp = total_pages(count, cfg.display_flags);
         bool pure_mode = (cfg.screen_mode == SCREEN_MODE_CLOCK ||
                           cfg.screen_mode == SCREEN_MODE_FACE);
+        ota_info_t oinfo;
+        ota_get_info(&oinfo);
+        bool ota_available = oinfo.available && oinfo.version[0];
+        if (ota_available != ota_prev_available) {
+            ota_prev_available = ota_available;
+            if (ota_available) {
+                ota_notice_until = now + 4000;
+                ESP_LOGI(TAG, "OTA notice: v%s released %d days ago", oinfo.version, oinfo.days);
+            } else {
+                ota_notice_until = 0;
+            }
+            last_render = 0;
+        }
+        if (ota_notice_until && (int32_t)(now - ota_notice_until) >= 0) {
+            ota_notice_until = 0;
+            last_render = 0;
+        }
+        uint8_t data_pages = total_pages(count, cfg.display_flags);
+        uint8_t tp = (uint8_t)(data_pages + ((ota_available && !pure_mode) ? 1 : 0));
         // Sanity-check the rotation interval at point of use: a corrupted/zero
         // value must never make the rotation condition fire every loop tick.
         uint16_t rot_sec = (cfg.rotate_sec >= MIN_ROTATE_SEC && cfg.rotate_sec <= MAX_ROTATE_SEC)
@@ -1126,6 +1164,42 @@ static void monitor_loop(void)
             }
         }
 
+        // OTA check/install jobs run in a one-shot worker task; pause the
+        // fetch task while it holds the HTTPS client to keep heap/stack headroom.
+        if (!ota_fetch_paused) {
+            if (ota_pending_job == OTA_JOB_NONE) {
+                ota_job_t job = ota_next_job(net);
+                if (job != OTA_JOB_NONE) {
+                    ota_pending_job = job;
+                    s_fetch_pause_req = true;
+                    fetch_wakeup();
+                }
+            } else if (s_fetch_paused) {
+                if (!net) {
+                    // Network dropped while waiting for fetch to pause: cancel.
+                    s_fetch_pause_req = false;
+                    fetch_wakeup();
+                    ota_pending_job = OTA_JOB_NONE;
+                } else if (ota_start_job(ota_pending_job)) {
+                    ota_fetch_paused = true;
+                    ESP_LOGI(TAG, "OTA %s started (fetch paused)",
+                             ota_pending_job == OTA_JOB_INSTALL ? "install" : "check");
+                    ota_pending_job = OTA_JOB_NONE;
+                } else {
+                    s_fetch_pause_req = false;
+                    fetch_wakeup();
+                    ota_pending_job = OTA_JOB_NONE;
+                }
+            }
+        } else if (!ota_is_running()) {
+            ota_fetch_paused = false;
+            s_fetch_pause_req = false;
+            s_fetch_active = true;
+            s_fetch_net_ok = net;
+            fetch_request_refresh();
+            ESP_LOGI(TAG, "OTA task finished, fetch resumed");
+        }
+
         // Idle handling: standby (clock / mascot face / both rotating), then screen off.
         uint32_t idle = now - last_input;
         disp_mode_t want = DISP_PAGE;
@@ -1200,7 +1274,18 @@ static void monitor_loop(void)
         // Network fetching runs in fetch_task; this loop only renders the
         // latest snapshot, so HTTPS/TLS latency never blocks the OLED or keys.
 
-        if (disp == DISP_STANDBY || pure_page) {
+        bool notice_active = (ota_available && ota_notice_until &&
+                              (int32_t)(now - ota_notice_until) < 0);
+        if (disp != DISP_OFF && notice_active) {
+            if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
+                if (animate_next) display_alt_begin();
+                ui_ota_screen(lang, oinfo.version, oinfo.days);
+                if (animate_next) display_alt_slide(6, 18);
+                animate_next = false;
+                last_render = now_ms();
+                if (last_render == 0) last_render = 1;
+            }
+        } else if (disp == DISP_STANDBY || pure_page) {
             bool show_face;
             if (pure_page) show_face = (cfg.screen_mode == SCREEN_MODE_FACE);
             else if (cfg.standby_mode == STANDBY_FACE) show_face = true;
@@ -1224,7 +1309,14 @@ static void monitor_loop(void)
             }
         } else if (disp == DISP_PAGE && !pure_mode) {
             if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
-                render_page(lang, &cfg, results, page, net, animate_next);
+                bool ota_page = (ota_available && page == data_pages);
+                if (ota_page) {
+                    if (animate_next) display_alt_begin();
+                    ui_ota_screen(lang, oinfo.version, oinfo.days);
+                    if (animate_next) display_alt_slide(6, 18);
+                } else {
+                    render_page(lang, &cfg, results, page, net, animate_next, tp);
+                }
                 animate_next = false;
                 last_render = now_ms();
                 if (last_render == 0) last_render = 1;
@@ -1260,6 +1352,7 @@ void app_main(void)
     if (temp_init()) temp_update();
 
     settings_init();
+    ota_init();
 
     s_data_lock = xSemaphoreCreateMutex();
     if (!s_data_lock) {
@@ -1292,6 +1385,7 @@ void app_main(void)
     wifi_init();
     web_start();
     web_set_net(false, false, "");
+    ota_mark_valid();
 
     display_set_contrast(cfg.screen_contrast);
 

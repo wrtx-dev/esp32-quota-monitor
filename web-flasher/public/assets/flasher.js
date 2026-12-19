@@ -31,6 +31,8 @@ const T = {
     dispMeterRequired: '显示内容里至少保留一个 OpenCode 窗口（5 小时 / 每周 / 每月）。',
     oledInvalid: 'OLED 参数无效：地址需在 0x08–0x77，引脚可用 GPIO2–8、GPIO20–21，且 SDA ≠ SCL。',
     faceRequired: '待机表情至少选择一种。',
+    noFirmware: '所选通道暂无可刷写固件，请切换通道后重试。',
+    noProvisionInfo: '固件 manifest 缺少有效的 provision 分区信息。',
   },
   en: {
     fetch: 'Fetching firmware…',
@@ -56,6 +58,8 @@ const T = {
     dispMeterRequired: 'Keep at least one OpenCode window (5-hour / weekly / monthly) enabled.',
     oledInvalid: 'Invalid OLED settings: address 0x08–0x77, pins GPIO2–8 or GPIO20–21, and SDA ≠ SCL.',
     faceRequired: 'Keep at least one standby expression enabled.',
+    noFirmware: 'No firmware is available for the selected channel. Try another channel.',
+    noProvisionInfo: 'The firmware manifest has no valid provision partition info.',
   },
 };
 
@@ -64,7 +68,8 @@ const t = T[LANG];
 
 let manifest = {
   version: '',
-  file: 'esp32-quota-monitor.bin',
+  file: '',
+  channel: 'stable',
   sha256: '',
   flash_address: 0,
   flash_mode: 'dio',
@@ -134,14 +139,47 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function selectedChannel() {
+  const el = $('fwChannel');
+  return el && el.value === 'test' ? 'test' : 'stable';
+}
+
+function manifestPath(channel) {
+  return channel === 'test' ? '/firmware/test/manifest.json' : '/firmware/manifest.json';
+}
+
+function firmwareBasePath(channel) {
+  return channel === 'test' ? '/firmware/test/' : '/firmware/';
+}
+
+let manifestSeq = 0;
+
 async function loadManifest() {
+  const seq = ++manifestSeq;
+  const channel = selectedChannel();
+  const empty = {
+    version: '', file: '', channel, sha256: '', size: 0,
+    flash_address: 0, flash_mode: 'dio', flash_freq: '80m', flash_size: '4MB',
+    provision_offset: 0, provision_size: 0,
+  };
   try {
-    const res = await fetch('/firmware/manifest.json', { cache: 'no-store' });
-    if (res.ok) manifest = { ...manifest, ...(await res.json()) };
+    const res = await fetch(manifestPath(channel), { cache: 'no-store' });
+    if (seq !== manifestSeq) return;
+    if (res.ok) {
+      const data = await res.json();
+      if (seq !== manifestSeq) return;
+      manifest = { ...empty, ...data, channel };
+    } else {
+      manifest = empty;
+    }
   } catch {
-    /* keep defaults */
+    if (seq !== manifestSeq) return;
+    manifest = empty;
   }
 }
+
+const fwChannelEl = $('fwChannel');
+if (fwChannelEl) fwChannelEl.addEventListener('change', () => { loadManifest(); });
 
 function numValue(id) {
   const el = $(id);
@@ -324,6 +362,15 @@ async function startFlash() {
     logLine(msg);
     return;
   }
+  const channelNow = selectedChannel();
+  if (manifest.channel !== channelNow || !manifest.file || !manifest.version) {
+    await loadManifest();
+  }
+  const mf = manifest;
+  if (mf.channel !== channelNow || !mf.file || !mf.version) {
+    setStatus(t.noFirmware, 'err');
+    return;
+  }
   busy = true;
   const btn = $('flashBtn');
   if (btn) btn.disabled = true;
@@ -345,19 +392,19 @@ async function startFlash() {
     logLine(t.selectPort);
     const port = await navigator.serial.requestPort();
 
-    const startedRes = await postJson('/api/flash/start', { firmware: manifest.version || '' }).catch(() => null);
+    const startedRes = await postJson('/api/flash/start', { firmware: mf.version || '' }).catch(() => null);
     if (startedRes && startedRes.id) sessionId = startedRes.id;
 
     logLine(t.fetch);
-    const fwRes = await fetch('/firmware/' + (manifest.file || 'esp32-quota-monitor.bin'), { cache: 'no-store' });
+    const fwRes = await fetch(firmwareBasePath(channelNow) + mf.file, { cache: 'no-store' });
     if (!fwRes.ok) throw new Error('Firmware download failed: HTTP ' + fwRes.status);
     const data = new Uint8Array(await fwRes.arrayBuffer());
     logLine(t.size + formatBytes(data.length));
 
-    if (manifest.sha256) {
+    if (mf.sha256) {
       logLine(t.verify);
       const actual = await sha256Hex(data);
-      if (actual !== manifest.sha256) throw new Error(t.verifyFail);
+      if (actual !== mf.sha256) throw new Error(t.verifyFail);
       logLine(t.verifyOk);
     }
 
@@ -366,11 +413,13 @@ async function startFlash() {
     let cfgOffset = 0;
     if (cfgObj) {
       cfgBlob = buildProvisionBlob(cfgObj);
-      cfgOffset = Number(manifest.provision_offset);
-      const provSize = Number(manifest.provision_size);
-      if (!cfgBlob || !Number.isInteger(cfgOffset) || !Number.isInteger(provSize) || cfgBlob.length > provSize) {
-        throw new Error(t.cfgTooBig);
+      cfgOffset = Number(mf.provision_offset);
+      const provSize = Number(mf.provision_size);
+      if (!cfgBlob || !Number.isFinite(cfgOffset) || !Number.isFinite(provSize) ||
+          cfgOffset < 0x10000 || provSize <= 0) {
+        throw new Error(t.noProvisionInfo);
       }
+      if (cfgBlob.length > provSize) throw new Error(t.cfgTooBig);
       logLine(t.cfgApplied + ' (' + cfgBlob.length + ' B)');
       if (!(cfgObj.wifi && cfgObj.wifi.ssid)) logLine(t.cfgNoWifi);
     } else {
@@ -413,10 +462,10 @@ async function startFlash() {
 
     logLine(t.flashing);
     await loader.writeFlash({
-      fileArray: [{ data: flashData, address: manifest.flash_address ?? 0 }],
-      flashMode: manifest.flash_mode || 'dio',
-      flashFreq: manifest.flash_freq || '80m',
-      flashSize: manifest.flash_size || '4MB',
+      fileArray: [{ data: flashData, address: mf.flash_address ?? 0 }],
+      flashMode: mf.flash_mode || 'dio',
+      flashFreq: mf.flash_freq || '80m',
+      flashSize: mf.flash_size || '4MB',
       eraseAll: false,
       compress: true,
       reportProgress: (_fileIndex, written, total) => {
@@ -463,7 +512,7 @@ async function startFlash() {
       await postJson('/api/flash/finish', {
         id: sessionId,
         status,
-        firmware: manifest.version || '',
+        firmware: mf.version || '',
         chip,
         duration_ms: Math.round(performance.now() - started),
         error: status === 'success' ? '' : errorMsg,

@@ -10,6 +10,7 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "fw:sync": "./scripts/sync-firmware.sh",
+    "fw:sync:test": "./scripts/sync-firmware.sh test",
     "pages": "python3 scripts/build-pages.py"
   },
   "keywords": [

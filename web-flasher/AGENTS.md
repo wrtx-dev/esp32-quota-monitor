@@ -18,7 +18,7 @@
 | `src/index.js` | Worker：`/api/*` 接口（日志/烧录记录/管理员认证与数据）、旧页面 301 重定向、公开页面访问日志 + HTML `Cache-Control: no-cache`、其余请求转交 `env.ASSETS.fetch` |
 | `wrangler.toml.example` | 跟踪的配置模板（占位域名 / `REPLACE_WITH_D1_DATABASE_ID`）；`wrangler.toml` 为本地文件（git-ignored），含真实域名 route 与 D1 ID |
 | `site.config.example.json` | 跟踪的站点配置模板（`origin` / `repo_url`）；`site.config.json` 为本地文件（git-ignored） |
-| `.gitignore` | 排除真实配置（`wrangler.toml`、`site.config.json`）、生成页面（`public/index.html`、`public/faq/`、`public/en/`、`public/admin/`、`sitemap.xml`、`robots.txt`）与生成固件（`public/firmware/*.bin`、`manifest.json`）、`node_modules/`、`.wrangler/`、`.env*` |
+| `.gitignore` | 排除真实配置（`wrangler.toml`、`site.config.json`）、生成页面（`public/index.html`、`public/faq/`、`public/en/`、`public/admin/`、`sitemap.xml`、`robots.txt`）与生成固件（`public/firmware/*.bin`、`manifest.json`、`public/firmware/test/`）、`node_modules/`、`.wrangler/`、`.env*` |
 | `migrations/0001_init.sql` | D1 表结构：`visits`、`flashes`（新增字段需追加新的 migration 文件，不改旧迁移） |
 | `migrations/0002_admin.sql` | D1 表 `admin_settings`（仅建表，**不预置任何密码哈希**；全新库由管理员后台首次访问时初始化密码） |
 | `public/index.html`、`public/en/index.html` | 首页（合并页）：在线烧录（`#flash`）+ 固件下载（`#download`）+ 接线图（`#wiring`）+ 固件介绍 |
@@ -32,12 +32,13 @@
 | `public/assets/admin.js` | 仅管理员后台加载：登录、首次登录改密、加载并渲染统计与记录表格、退出登录 |
 | `public/assets/og-image*.png` | 社交分享图（1200×630，中英文各一份） |
 | `public/vendor/esptool-js.js` | 本地 vendor 的 esptool-js 0.7.1 bundle（ES Module）+ Apache-2.0 LICENSE |
-| `public/firmware/esp32-quota-monitor.bin` | 从 `0x0` 起始的合并固件（由 `scripts/sync-firmware.sh` 从固件仓库复制） |
-| `public/firmware/manifest.json` | 固件元数据：version/size/sha256/chip/flash_address(0)/flash_mode(dio)/flash_freq(80m)/flash_size(4MB) |
+| `public/firmware/esp32-quota-monitor.bin` | 正式版从 `0x0` 起始的合并固件（`sync-firmware.sh stable`） |
+| `public/firmware/test/esp32-quota-monitor.bin` | 测试版合并固件与 `manifest.json`（`sync-firmware.sh test`，仅网站/USB 手动刷写，OTA 不读取） |
+| `public/firmware/manifest.json` | 正式版固件元数据：channel(稳定)/version/file+s size+sha256（合并镜像，网站烧录用）/ota_file+ota_size+ota_sha256（app 镜像，设备 OTA 用）/built_at/chip/flash_address(0)/flash_mode(dio)/flash_freq(80m)/flash_size(4MB)/provision_offset/provision_size |
 | `public/_headers` | 响应头（CSP、Permissions-Policy `serial=(self)`、HSTS、静态资源缓存；HTML 缓存由 Worker 设置） |
 | `public/robots.txt` / `public/sitemap.xml` | SEO：允许抓取、禁止 `/api/`；sitemap 覆盖全部 10 个页面并带 hreflang 互链 |
 | `public/favicon.svg` | 站点图标 |
-| `scripts/sync-firmware.sh` | 同步固件并重写 `manifest.json`（读取 `../main/config.h` 的 `APP_VERSION` 与 git 提交） |
+| `scripts/sync-firmware.sh` | 用法 `./scripts/sync-firmware.sh [stable|test] [version]`：stable 写 `public/firmware/manifest.json`，test 写 `public/firmware/test/manifest.json`；读取 `APP_VERSION`/git 提交/分区表 provision 偏移，manifest 带 `channel` |
 | `scripts/build-pages.py` | 生成全部 10 个 HTML 页面与 `sitemap.xml`；自动给 CSS/JS 引用追加 `?v=<内容哈希>` 做缓存失效（`npm run pages`） |
 
 ## 常用命令（含需要用户手动登录的步骤）
@@ -69,8 +70,8 @@ npm run fw:sync                                   # 同步固件 + manifest
 ## 固件同步流程
 
 1. 在固件仓库根目录构建并生成合并镜像：`idf.py build && idf.py merge-bin`（输出 `build/merged-binary.bin`）。
-2. 在本目录运行 `./scripts/sync-firmware.sh`：复制为 `public/firmware/esp32-quota-monitor.bin`，
-   并重写 `public/firmware/manifest.json`（版本取自 `main/config.h` 的 `APP_VERSION`，含 size/sha256/commit）。
+2. 在本目录运行 `./scripts/sync-firmware.sh [stable|test] [version]`（测试版可用 `npm run fw:sync:test -- 1.6.0-test`，构建时用 `idf.py -DFW_VERSION=1.6.0-test build` 覆盖版本）：复制到 `public/firmware/`（测试版为 `public/firmware/test/`），
+   并重写对应 `manifest.json`（版本默认取自 `main/config.h` 的 `APP_VERSION`，可用第二参数覆盖测试版版本，含 channel/size/sha256/commit/provision 偏移）。
 3. 部署。页面上的版本、大小、SHA-256 与下载链接由 `flasher.js` 读取 `manifest.json` 动态填充。
 
 烧录参数必须与固件构建一致：写入地址 `0x0`，`flash_mode = dio`、`flash_freq = 80m`、`flash_size = 4MB`
@@ -142,6 +143,7 @@ npm run fw:sync                                   # 同步固件 + manifest
 
 ## 烧录时写入配置（provision 分区）
 
+- 首页烧录卡片提供 `#fwChannel` 固件通道选择（stable 正式版 / test 测试版）；`site.js` 与 `flasher.js` 按通道读取对应 manifest、固件、下载链接与元数据；测试版未发布时禁用下载/刷写并提示。
 - 首页烧录卡片内 `details.cfg-details` 表单（WiFi、账号 API Key（OpenCode/DeepSeek，最多 6 个）、**OLED 屏幕（`#cfgOledAddr` I2C 地址、`#cfgOledSda`、`#cfgOledScl`，留空用默认 0x3C/GPIO4/GPIO5，VCC/GND 不配置）**、语言、时区、刷新/轮换间隔、LED 模式与亮度、主屏显示（`#cfgScreenMode`：用量页面/仅时钟/仅表情）、待机显示、对比度、待机/息屏时间、**显示内容复选（`#cfgDispOverview/Trend/Rolling/Weekly/Monthly/Dsb`）**、**待机表情复选（`#cfgFaceHappy/Idle/Worried/Stressed/Dizzy/Sleepy/Racing`，默认全选，至少保留一种；`racing` 既是独立可轮播表情，也是开心情绪中的彩蛋；固件待机时按 开心→飙车→好奇→担心→紧张→晕头转向→睡着 顺序轮换已启用表情）**），全部可选、留空表示使用设备默认值。账号行由 `flasher.js` 动态增删（`#cfgAccList` / `#cfgAddAcc`）。显示内容六项默认全选：全选时不写入 `display`（沿用固件默认）；取消任意项时写入完整 `display{overview,trend,rolling,weekly,monthly,ds_breakdown}`；三个 OpenCode 窗口全不选时阻止烧录并提示（`flasher.js` 在请求串口前完成校验）。
 - `provision.js` 的 `buildProvisionBlob(obj)` 输出与固件 `main/provision.c` 完全一致的二进制布局：`0..3 "OCPV"`、`4 version=1`、`5..7 保留`、`8..11 payload 长度 u32 LE`、`12..15 JSON 的 CRC-32（zlib/ISO-HDLC，小端）`、`16.. UTF-8 JSON`。JSON 结构同设备 LAN 页 `POST /save`：`wifi{ssid,pass}`、`oled{addr,sda,scl}`（地址 0x08–0x77，引脚 GPIO2–8 / GPIO20–21（保留 GPIO0/1/9/10），SDA≠SCL，`flasher.js` 在选串口前校验并报错）、`face{idle,happy,worried,stressed,dizzy,sleepy,racing}`（与设备网页 `face` 结构一致；仅任一未勾选时才写入 `face`，六种情绪全不选时阻止烧录）、`lang`、`refresh`、`rotate`、`led{mode,brightness}`、`screen{contrast,mode,clock,standby,off,tz}`、`display{...}`、`accounts[{type,name,key}]`（空 key 忽略）。
 - 烧录流程：拉取合并固件并校验 SHA-256 → 收集表单生成 blob（大小 ≤ `manifest.provision_size`）→ **把 blob 合并进单份镜像**（不足部分用 `0xFF` 扩展到 `provision_offset + blob.length`，再写入 blob）→ 以单个文件写入 `0x0`（避免多段 `fileArray` 的兼容性问题）→ 成功后清空密码/Key 输入框。`manifest.json` 的 `provision_offset` / `provision_size` 由 `scripts/sync-firmware.sh` 从固件仓库 `partitions.csv` 自动解析。
