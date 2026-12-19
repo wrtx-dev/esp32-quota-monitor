@@ -211,6 +211,8 @@ function collectProvisionConfig() {
   if (contrast !== null) screen.contrast = contrast;
   const clock = numValue('cfgClock');
   if (clock !== null) screen.clock = clock;
+  const screenMode = $('cfgScreenMode') ? $('cfgScreenMode').value : '';
+  if (screenMode) screen.mode = screenMode;
   const standby = $('cfgStandby') ? $('cfgStandby').value : '';
   if (standby) screen.standby = standby;
   const off = numValue('cfgOff');

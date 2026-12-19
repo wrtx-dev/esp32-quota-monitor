@@ -135,6 +135,14 @@
     <label for="scrContrast">Screen contrast <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
 
+    <label for="screenMode">Main display</label>
+    <select id="screenMode">
+      <option value="usage">Usage pages (overview / usage / trend)</option>
+      <option value="clock">Clock only</option>
+      <option value="face">Mascot face only</option>
+    </select>
+    <div class="hint">With “Clock only” or “Mascot face only”, the OLED always shows that content in normal operation instead of usage pages, with no auto page rotation and no standby display switching. Background fetching, LED, screen-off timeout and BOOT long-press provisioning still work; short-press BOOT or touch only wakes the screen / refreshes data and never changes page.</div>
+
     <label for="clkTimeout">Standby after (seconds, 0 = off)</label>
     <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
 
@@ -289,6 +297,7 @@ function applyStatus(s) {
     $('scrContrast').value = sc.contrast || 207;
     $('scrContrastVal').textContent = $('scrContrast').value;
     $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
+    $('screenMode').value = sc.mode || 'usage';
     $('standbyMode').value = sc.standby || 'both';
     $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
     $('tzOffset').value = sc.tz === undefined ? 8 : sc.tz;
@@ -427,6 +436,7 @@ $('cfg').addEventListener('submit', async (e) => {
     screen: {
       contrast: Number($('scrContrast').value) || 207,
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
+      mode: $('screenMode').value,
       standby: $('standbyMode').value,
       off: Math.max(0, Number($('scrTimeout').value) || 0),
       tz: tzOffset,

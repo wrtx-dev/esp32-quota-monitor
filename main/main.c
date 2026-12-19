@@ -894,6 +894,8 @@ static void monitor_loop(void)
         uint8_t lang = cfg.lang;
         uint8_t count = cfg.account_count;
         uint8_t tp = total_pages(count, cfg.display_flags);
+        bool pure_mode = (cfg.screen_mode == SCREEN_MODE_CLOCK ||
+                          cfg.screen_mode == SCREEN_MODE_FACE);
         // Sanity-check the rotation interval at point of use: a corrupted/zero
         // value must never make the rotation condition fire every loop tick.
         uint16_t rot_sec = (cfg.rotate_sec >= MIN_ROTATE_SEC && cfg.rotate_sec <= MAX_ROTATE_SEC)
@@ -950,9 +952,29 @@ static void monitor_loop(void)
                 }
                 disp = DISP_PAGE;
             }
-            ESP_LOGI(TAG, "config applied%s: accounts=%u refresh=%lu rotate=%u lang=%u led=%u",
+            if (first || cfg.screen_mode != prev.screen_mode) {
+                last_rotate = now;
+                last_standby_rotate = now;
+                animate_next = false;
+                if (cfg.screen_mode == SCREEN_MODE_FACE) {
+                    bool have_data = false;
+                    for (uint8_t i = 0; i < cfg.account_count && i < MAX_ACCOUNTS; i++) {
+                        if (results[i].err == USAGE_OK) { have_data = true; break; }
+                    }
+                    uint8_t mood = have_data
+                                       ? compute_face_mood(&cfg, results, net_state)
+                                       : FACE_IDLE;
+                    standby_face_mood = pick_face_mood(mood, cfg.face_mask);
+                }
+            } else if (cfg.screen_mode == SCREEN_MODE_FACE &&
+                       cfg.face_mask != prev.face_mask) {
+                // Mask edited while already showing pure face: drop a now
+                // disabled expression immediately instead of waiting a rotation.
+                standby_face_mood = pick_face_mood(standby_face_mood, cfg.face_mask);
+            }
+            ESP_LOGI(TAG, "config applied%s: accounts=%u refresh=%lu rotate=%u lang=%u led=%u mode=%u",
                      reset_all ? " (reset)" : "", count,
-                     (unsigned long)cfg.refresh_sec, rot_sec, lang, cfg.led_mode);
+                     (unsigned long)cfg.refresh_sec, rot_sec, lang, cfg.led_mode, cfg.screen_mode);
             if (reset_all) {
                 shared_data_reset(true);
                 shared_data_snapshot(results, s_ui_hist, &seen_version);
@@ -1003,7 +1025,7 @@ static void monitor_loop(void)
                 last_render = 0;
                 animate_next = false;
                 touch_pending = 0;
-            } else if (tp > 1) {
+            } else if (!pure_mode && tp > 1) {
                 ESP_LOGI(TAG, "short press: next page, auto rotation paused");
                 page = (uint8_t)((page + 1) % tp);
                 last_rotate = now;
@@ -1023,7 +1045,7 @@ static void monitor_loop(void)
                 // Waking from clock / screen off only: no page change.
                 last_render = 0;
                 animate_next = false;
-            } else if (tp > 1) {
+            } else if (!pure_mode && tp > 1) {
                 bool left = (touch_pressed & TOUCH_PAD_LEFT) != 0;
                 bool right = (touch_pressed & TOUCH_PAD_RIGHT) != 0;
                 if (left && right) {
@@ -1097,7 +1119,8 @@ static void monitor_loop(void)
         disp_mode_t want = DISP_PAGE;
         if (cfg.screen_timeout_sec > 0 && idle >= (uint32_t)cfg.screen_timeout_sec * 1000UL) {
             want = DISP_OFF;
-        } else if (cfg.clock_timeout_sec > 0 && idle >= (uint32_t)cfg.clock_timeout_sec * 1000UL) {
+        } else if (!pure_mode && cfg.clock_timeout_sec > 0 &&
+                   idle >= (uint32_t)cfg.clock_timeout_sec * 1000UL) {
             want = DISP_STANDBY;
         }
         // Idempotent; also retries a failed panel power transition (throttled
@@ -1117,21 +1140,23 @@ static void monitor_loop(void)
             last_render = 0;
         }
 
-        // Standby rotation: clock <-> mascot face (BOTH mode) and expression
-        // rotation through the enabled expressions (FACE-only mode, or each time
-        // the face comes back in BOTH mode). The state-based mood is only used
-        // as the initial expression when entering standby.
-        if (disp == DISP_STANDBY && cfg.standby_mode != STANDBY_CLOCK &&
+        // Standby / pure-face expression cycling: clock <-> mascot face in
+        // STANDBY_BOTH, or expression rotation in STANDBY_FACE / pure face mode.
+        bool pure_page = (disp == DISP_PAGE && pure_mode);
+        bool pure_face = (pure_page && cfg.screen_mode == SCREEN_MODE_FACE);
+        bool standby_face = (disp == DISP_STANDBY && cfg.standby_mode == STANDBY_FACE);
+        bool standby_both = (disp == DISP_STANDBY && cfg.standby_mode == STANDBY_BOTH);
+        if ((standby_face || standby_both || pure_face) &&
             (uint32_t)(now - last_standby_rotate) >= rot_ms) {
             last_standby_rotate = now;
-            if (cfg.standby_mode == STANDBY_FACE) {
+            if (standby_face || pure_face) {
                 uint8_t next = next_enabled_mood(standby_face_mood, cfg.face_mask);
                 if (next != standby_face_mood) {
                     standby_face_mood = next;
                     animate_next = true;
                 }
                 last_render = 0;
-            } else if (cfg.standby_mode == STANDBY_BOTH) {
+            } else {
                 if (standby_item == 1) {
                     standby_face_mood = next_enabled_mood(standby_face_mood, cfg.face_mask);
                 }
@@ -1142,7 +1167,7 @@ static void monitor_loop(void)
         }
 
         // Auto rotation resumes after a quiet period following a manual page switch.
-        if (auto_paused && (tp <= 1 ||
+        if (auto_paused && (pure_mode || tp <= 1 ||
                             (uint32_t)(now - last_manual) >= AUTO_ROTATE_PAUSE_MS)) {
             auto_paused = false;
             last_rotate = now;
@@ -1150,7 +1175,7 @@ static void monitor_loop(void)
         }
 
         // Rotate OLED pages.
-        if (!auto_paused && disp == DISP_PAGE && tp > 1 &&
+        if (!auto_paused && !pure_mode && disp == DISP_PAGE && tp > 1 &&
             (uint32_t)(now - last_rotate) >= rot_ms) {
             last_rotate = now;
             page = (uint8_t)((page + 1) % tp);
@@ -1163,9 +1188,10 @@ static void monitor_loop(void)
         // Network fetching runs in fetch_task; this loop only renders the
         // latest snapshot, so HTTPS/TLS latency never blocks the OLED or keys.
 
-        if (disp == DISP_STANDBY) {
+        if (disp == DISP_STANDBY || pure_page) {
             bool show_face;
-            if (cfg.standby_mode == STANDBY_FACE) show_face = true;
+            if (pure_page) show_face = (cfg.screen_mode == SCREEN_MODE_FACE);
+            else if (cfg.standby_mode == STANDBY_FACE) show_face = true;
             else if (cfg.standby_mode == STANDBY_CLOCK) show_face = false;
             else show_face = (standby_item == 1);
 
@@ -1184,7 +1210,7 @@ static void monitor_loop(void)
                 last_render = now_ms();
                 if (last_render == 0) last_render = 1;
             }
-        } else if (disp == DISP_PAGE) {
+        } else if (disp == DISP_PAGE && !pure_mode) {
             if (last_render == 0 || (uint32_t)(now - last_render) >= 1000) {
                 render_page(lang, &cfg, results, page, net, animate_next);
                 animate_next = false;

@@ -217,6 +217,11 @@
 
 ## 功能改进
 
+### [x] U02 主屏纯时钟 / 纯表情模式
+- 位置：`main/settings.*`、`main/main.c`、`main/web.c`、`main/provision.c`、`main/www/index_{zh,en}.html`、`web-flasher/`、文档
+- 需求：主屏可设为用量页面（默认）/ 仅时钟 / 仅表情；选纯时钟或纯表情后始终显示该内容，不再用量页轮播；保留息屏超时、长按配网、后台抓取与 LED。
+- 实现：新增 `screen_mode`（NVS `scr_mode`，`usage/clock/face`）；纯模式跳过待机与自动翻页，在 `DISP_PAGE` 按 1s 时钟 / 80ms 表情渲染，表情按 `rotate_sec` 在启用表情间轮换，无有效数据时初始 `FACE_IDLE`；`face_mask` 变更立即校正当前表情；短按 BOOT/触摸只唤醒或立即刷新不翻页；网页设置页与烧录配置表单/JSON 同步 `screen.mode`。
+
 ### [x] U01 OLED I2C 地址自动检测
 - 位置：`main/display.c`、`main/main.c`、`main/www/index_{zh,en}.html`、文档
 - 需求：用户购买的 SSD1306 OLED 模块可能不知道 I2C 地址（常见 0x3C/0x3D）。

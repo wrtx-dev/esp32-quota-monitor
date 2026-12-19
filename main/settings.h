@@ -37,6 +37,12 @@ typedef struct {
 #define STANDBY_FACE 1
 #define STANDBY_BOTH 2
 
+// Main (awake) OLED content mode. Pure clock/face modes keep showing that
+// content instead of usage pages, while screen-off timeout and portal still work.
+#define SCREEN_MODE_USAGE 0  // usage/summary/trend pages with auto rotation (default)
+#define SCREEN_MODE_CLOCK 1  // always show the clock
+#define SCREEN_MODE_FACE 2   // always show the mascot face
+
 // Onboard WS2812 LED behaviour, configurable from the web page.
 #define LED_MODE_STATUS 0   // follow device/usage state (default)
 #define LED_MODE_OFF 1      // always off
@@ -55,6 +61,7 @@ typedef struct {
     uint8_t screen_contrast;      // 20..255 (SSD1306 contrast)
     uint16_t clock_timeout_sec;   // idle seconds before standby starts, 0 = off
     uint8_t standby_mode;         // STANDBY_CLOCK / FACE / BOTH
+    uint8_t screen_mode;          // SCREEN_MODE_USAGE / CLOCK / FACE
     uint16_t screen_timeout_sec;  // idle seconds before screen off, 0 = never
     int8_t tz_offset;             // local time UTC offset in hours, -12..14
     uint8_t oled_addr;            // OLED SSD1306 7-bit I2C address (default 0x3C)

@@ -44,6 +44,7 @@ static void load_locked(void)
     s_settings.screen_contrast = 207;
     s_settings.clock_timeout_sec = 30;
     s_settings.standby_mode = STANDBY_BOTH;
+    s_settings.screen_mode = SCREEN_MODE_USAGE;
     s_settings.screen_timeout_sec = 0;
     s_settings.tz_offset = 8;
     s_settings.oled_addr = OLED_I2C_ADDR;
@@ -97,6 +98,9 @@ static void load_locked(void)
     }
     if (nvs_get_u8(h, "stby", &u8) == ESP_OK && u8 <= STANDBY_BOTH) {
         s_settings.standby_mode = u8;
+    }
+    if (nvs_get_u8(h, "scr_mode", &u8) == ESP_OK && u8 <= SCREEN_MODE_FACE) {
+        s_settings.screen_mode = u8;
     }
     if (nvs_get_u16(h, "scr_to", &u16) == ESP_OK && u16 <= 3600) {
         s_settings.screen_timeout_sec = u16;
@@ -191,6 +195,7 @@ static bool save_locked(const settings_t *cfg)
     NVS_WRITE(nvs_set_u8(h, "scr_c", cfg->screen_contrast));
     NVS_WRITE(nvs_set_u16(h, "clk_to", cfg->clock_timeout_sec));
     NVS_WRITE(nvs_set_u8(h, "stby", cfg->standby_mode));
+    NVS_WRITE(nvs_set_u8(h, "scr_mode", cfg->screen_mode));
     NVS_WRITE(nvs_set_u16(h, "scr_to", cfg->screen_timeout_sec));
     NVS_WRITE(nvs_set_i8(h, "tz", cfg->tz_offset));
     NVS_WRITE(nvs_set_u8(h, "disp", cfg->display_flags));

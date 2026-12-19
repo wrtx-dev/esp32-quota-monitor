@@ -135,6 +135,14 @@
     <label for="scrContrast">屏幕对比度 <span id="scrContrastVal">207</span></label>
     <input type="range" id="scrContrast" min="20" max="255" step="1" value="207">
 
+    <label for="screenMode">主屏显示</label>
+    <select id="screenMode">
+      <option value="usage">用量页面（汇总 / 用量 / 趋势）</option>
+      <option value="clock">仅时钟</option>
+      <option value="face">仅表情</option>
+    </select>
+    <div class="hint">选择「仅时钟」或「仅表情」后，平时始终只显示该内容，不显示用量页面、不自动轮播，也不再进入「待机显示」；后台抓取、LED、息屏超时和长按 BOOT 配网照常工作；短按 BOOT 或触摸只唤醒屏幕/立即刷新数据，不翻页。</div>
+
     <label for="clkTimeout">待机时间（秒，0 = 关闭待机）</label>
     <input type="number" id="clkTimeout" min="0" max="3600" step="5" value="30">
 
@@ -288,6 +296,7 @@ function applyStatus(s) {
     $('scrContrast').value = sc.contrast || 207;
     $('scrContrastVal').textContent = $('scrContrast').value;
     $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
+    $('screenMode').value = sc.mode || 'usage';
     $('standbyMode').value = sc.standby || 'both';
     $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
     $('tzOffset').value = sc.tz === undefined ? 8 : sc.tz;
@@ -426,6 +435,7 @@ $('cfg').addEventListener('submit', async (e) => {
     screen: {
       contrast: Number($('scrContrast').value) || 207,
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
+      mode: $('screenMode').value,
       standby: $('standbyMode').value,
       off: Math.max(0, Number($('scrTimeout').value) || 0),
       tz: tzOffset,

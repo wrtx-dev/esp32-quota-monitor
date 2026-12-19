@@ -160,6 +160,12 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
             else if (strcmp(js->valuestring, "both") == 0) cfg->standby_mode = STANDBY_BOTH;
             else cfg->standby_mode = STANDBY_CLOCK;
         }
+        const cJSON *jm = cJSON_GetObjectItemCaseSensitive(j, "mode");
+        if (cJSON_IsString(jm)) {
+            if (strcmp(jm->valuestring, "clock") == 0) cfg->screen_mode = SCREEN_MODE_CLOCK;
+            else if (strcmp(jm->valuestring, "face") == 0) cfg->screen_mode = SCREEN_MODE_FACE;
+            else cfg->screen_mode = SCREEN_MODE_USAGE;
+        }
     }
 
     if ((j = cJSON_GetObjectItemCaseSensitive(root, "face")) && cJSON_IsObject(j)) {

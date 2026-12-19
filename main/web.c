@@ -314,6 +314,10 @@ static esp_err_t status_handler(httpd_req_t *req)
     if (cfg.standby_mode == STANDBY_FACE) stby = "face";
     else if (cfg.standby_mode == STANDBY_BOTH) stby = "both";
     cJSON_AddStringToObject(scr, "standby", stby);
+    const char *smode = "usage";
+    if (cfg.screen_mode == SCREEN_MODE_CLOCK) smode = "clock";
+    else if (cfg.screen_mode == SCREEN_MODE_FACE) smode = "face";
+    cJSON_AddStringToObject(scr, "mode", smode);
     cJSON_AddNumberToObject(scr, "off", cfg.screen_timeout_sec);
     cJSON_AddNumberToObject(scr, "tz", cfg.tz_offset);
 
@@ -725,6 +729,11 @@ static esp_err_t save_handler(httpd_req_t *req)
                     if (strcmp(js->valuestring, "face") == 0) cfg.standby_mode = STANDBY_FACE;
                     else if (strcmp(js->valuestring, "both") == 0) cfg.standby_mode = STANDBY_BOTH;
                     else cfg.standby_mode = STANDBY_CLOCK;
+                }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "mode")) && cJSON_IsString(js)) {
+                    if (strcmp(js->valuestring, "clock") == 0) cfg.screen_mode = SCREEN_MODE_CLOCK;
+                    else if (strcmp(js->valuestring, "face") == 0) cfg.screen_mode = SCREEN_MODE_FACE;
+                    else cfg.screen_mode = SCREEN_MODE_USAGE;
                 }
                 if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "off")) && cJSON_IsNumber(js)) {
                     int v = js->valueint;

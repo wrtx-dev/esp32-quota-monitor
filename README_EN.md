@@ -103,6 +103,7 @@ This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)
   - any BOOT press or saving the web config wakes the screen and resets the idle timer (the wake press does not
     switch pages or standby items);
   - screen contrast is adjustable on the web page (slider 20–255, default 207, applied immediately).
+- **Main display mode (web-configurable)**: default `Usage pages`; optionally `Clock only` or `Mascot face only`, in which the OLED always shows that content instead of usage pages, with no auto page rotation and no standby display switching. Background fetching, LED, screen-off timeout and BOOT long-press provisioning keep working; short-press BOOT or touch only wakes / refreshes and never changes page.
 - **Onboard LED (WS2812) controllable from the web page**, five modes (persisted in NVS, applied immediately):
   - `Status indicator (default)`: breathing LED — blue = fetching, purple = setup mode, green = all good,
     yellow = any OpenCode window ≥ 75% or DeepSeek balance ≤ 10, red = ≥ 90% / rate-limited / balance
@@ -129,7 +130,8 @@ This project only uses **0.96-inch, 128×64, SSD1306 controller, 4-pin I2C (IIC)
     - UI language (Chinese / English); switching reloads the page in the new language immediately
     - onboard LED: mode (status / off / steady red / steady green / multi-colour blink) and brightness
     - screen: OLED I2C address and SDA/SCL pins (defaults 0x3C/GPIO4/GPIO5, restart required after change),
-      contrast (20–255), standby after (0–3600 s), standby display (clock / mascot face / rotate both),
+      contrast (20–255), main display (usage pages / clock only / mascot face only),
+      standby after (0–3600 s), standby display (clock / mascot face / rotate both),
       screen-off timeout (0–3600 s), timezone (UTC -12..14)
     - **Standby expressions (multi-select + rotation)**: happy / racing / curious-idle / worried / stressed / dizzy /
       sleepy can each be toggled; in standby the face cycles through the enabled expressions every rotation
@@ -203,6 +205,7 @@ All settings are stored in the device NVS (plain text — do not use on shared d
 | OLED SDA / SCL pins | GPIO4 / GPIO5 (GPIO2–8 or GPIO20–21; GPIO0/1/9/10 reserved for touch/BOOT/LED; SDA≠SCL; VCC=3V3, GND=GND fixed) | ✅ (auto restart) | ✅ |
 | Screen contrast | 207 (20–255) | ✅ | ✅ |
 | Standby after (idle) | 30 s (0 = disable, max 3600) | ✅ | ✅ |
+| Main display | usage pages (`usage` / `clock` / `face`) | ✅ | ✅ |
 | Standby display | rotate clock & face (`clock` / `face` / `both`) | ✅ | ✅ |
 | Screen off after | 0 (0 = never, max 3600) | ✅ | ✅ |
 | Clock timezone | +8 (-12..+14) | ✅ | ✅ |
@@ -274,7 +277,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "led": { "mode": "green", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
-  "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
+  "screen": { "contrast": 207, "mode": "usage", "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
@@ -292,7 +295,7 @@ ignored. Up to 6 accounts; names keep printable ASCII characters only.
 (GPIO2–8 or GPIO20–21, defaults 4/5, SDA≠SCL; GPIO0/1/9/10 are reserved; invalid values are ignored).
 `face`: seven booleans (`idle/happy/worried/stressed/dizzy/sleepy/racing`), at least one required; `racing` is
 both a standalone rotating expression and an occasional easter egg inside the happy mood.
-`screen`: `contrast` 20–255, `clock` is the standby timeout in seconds (0–3600, 0 disables standby), `standby` is
+`screen`: `contrast` 20–255, `mode` is the main display (`usage` / `clock` / `face`, default `usage`), `clock` is the standby timeout in seconds (0–3600, 0 disables standby), `standby` is
 `clock` / `face` / `both`, `off` is the screen-off timeout (0–3600 s, 0 = never), `tz` is the UTC offset hours (-12..14).
 `display`: boolean switches for OLED pages and fields; if `rolling/weekly/monthly` are all false, `rolling` is forced on.
 Changing only the LED, screen, display or language does not reset fetched account data (no extra requests are
@@ -307,7 +310,7 @@ triggered); saving from the web page wakes the screen and resets the idle timer.
   "led": { "mode": "red", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
-  "screen": { "contrast": 207, "clock": 30, "standby": "both", "off": 0, "tz": 8 },
+  "screen": { "contrast": 207, "mode": "usage", "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [

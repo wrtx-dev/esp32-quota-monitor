@@ -434,11 +434,13 @@ ZH_HOME = dict(
             <div><label for="cfgRotate">OLED 轮换间隔（秒）</label><input type="number" id="cfgRotate" min="5" max="120" step="1" placeholder="默认 10"></div>
             <div><label for="cfgLedMode">板载 LED</label><select id="cfgLedMode"><option value="">默认（状态指示）</option><option value="status">状态指示</option><option value="off">关闭</option><option value="red">红色常亮</option><option value="green">绿色常亮</option><option value="rainbow">多色闪烁</option></select></div>
             <div><label for="cfgLedBright">LED 亮度（5–100%）</label><input type="number" id="cfgLedBright" min="5" max="100" step="5" placeholder="默认 50"></div>
+            <div><label for="cfgScreenMode">主屏显示</label><select id="cfgScreenMode"><option value="">默认（用量页面）</option><option value="usage">用量页面</option><option value="clock">仅时钟</option><option value="face">仅表情</option></select></div>
             <div><label for="cfgStandby">待机显示</label><select id="cfgStandby"><option value="">默认（时钟与表情轮播）</option><option value="clock">仅时钟</option><option value="face">仅表情</option><option value="both">时钟与表情轮播</option></select></div>
             <div><label for="cfgContrast">屏幕对比度（20–255）</label><input type="number" id="cfgContrast" min="20" max="255" step="1" placeholder="默认 207"></div>
             <div><label for="cfgClock">待机时间（秒）</label><input type="number" id="cfgClock" min="0" max="3600" step="5" placeholder="默认 30"></div>
             <div><label for="cfgOff">息屏时间（秒，0=不熄屏）</label><input type="number" id="cfgOff" min="0" max="3600" step="5" placeholder="默认 0"></div>
           </div>
+          <p class="hint">主屏显示选「仅时钟」或「仅表情」后，屏幕平时始终只显示该内容，不显示用量页面、不自动轮播，也不再进入「待机显示」；后台抓取、LED、息屏超时和长按 BOOT 配网照常工作；短按 BOOT 或触摸只唤醒屏幕/立即刷新数据，不翻页。</p>
           <h3>显示内容（OLED 页面与字段）</h3>
           <div class="cfg-checks">
             <label><input type="checkbox" id="cfgDispOverview" checked> 汇总页（多账号总览）</label>
@@ -595,6 +597,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
         <div class="feature"><strong>DeepSeek 余额</strong><span>官方 API 余额、赠金与充值拆分，支持 CNY / USD。</span></div>
         <div class="feature"><strong>多账号轮换</strong><span>汇总页、用量页、趋势 sparkline 与耗尽预测，滑动切页动画。</span></div>
         <div class="feature"><strong>待机时钟 / 表情</strong><span>空闲进入待机时钟或 Mochi 风格动态表情，可轮播与自动息屏。</span></div>
+        <div class="feature"><strong>纯时钟 / 表情模式</strong><span>主屏可设为用量页面、仅时钟或仅表情；纯显示时后台抓取、LED、息屏与长按配网照常。</span></div>
         <div class="feature"><strong>WiFi 配网 + 网页设置</strong><span>Captive Portal 配网，局域网页面配置账号、LED、屏幕与刷新间隔。</span></div>
         <div class="feature"><strong>板载 RGB LED</strong><span>状态指示 / 关闭 / 红绿常亮 / 多色闪烁，网页可切换。</span></div>
         <div class="feature"><strong>触摸焊盘（PCB2）</strong><span>两个裸铜触摸焊盘（GPIO0/GPIO1）支持左右翻页、单页刷新与待机唤醒。</span></div>
@@ -840,11 +843,13 @@ EN_HOME = dict(
             <div><label for="cfgRotate">OLED rotation interval (s)</label><input type="number" id="cfgRotate" min="5" max="120" step="1" placeholder="Default 10"></div>
             <div><label for="cfgLedMode">Onboard LED</label><select id="cfgLedMode"><option value="">Default (status)</option><option value="status">Status indicator</option><option value="off">Off</option><option value="red">Steady red</option><option value="green">Steady green</option><option value="rainbow">Multi-colour blink</option></select></div>
             <div><label for="cfgLedBright">LED brightness (5–100%)</label><input type="number" id="cfgLedBright" min="5" max="100" step="5" placeholder="Default 50"></div>
+            <div><label for="cfgScreenMode">Main display</label><select id="cfgScreenMode"><option value="">Default (usage pages)</option><option value="usage">Usage pages</option><option value="clock">Clock only</option><option value="face">Mascot face only</option></select></div>
             <div><label for="cfgStandby">Standby display</label><select id="cfgStandby"><option value="">Default (rotate clock &amp; face)</option><option value="clock">Clock only</option><option value="face">Mascot face only</option><option value="both">Rotate clock &amp; face</option></select></div>
             <div><label for="cfgContrast">Screen contrast (20–255)</label><input type="number" id="cfgContrast" min="20" max="255" step="1" placeholder="Default 207"></div>
             <div><label for="cfgClock">Standby after (seconds)</label><input type="number" id="cfgClock" min="0" max="3600" step="5" placeholder="Default 30"></div>
             <div><label for="cfgOff">Screen off after (seconds, 0=never)</label><input type="number" id="cfgOff" min="0" max="3600" step="5" placeholder="Default 0"></div>
           </div>
+          <p class="hint">With “Clock only” or “Mascot face only” selected under Main display, the OLED always shows that content in normal operation instead of usage pages, with no auto page rotation and no standby display switching. Background fetching, LED, screen-off timeout and BOOT long-press provisioning still work; short-press BOOT or touch only wakes the screen / refreshes data and never changes page.</p>
           <h3>Display content (OLED pages &amp; fields)</h3>
           <div class="cfg-checks">
             <label><input type="checkbox" id="cfgDispOverview" checked> Overview page (multi-account summary)</label>
@@ -1001,6 +1006,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor</code></pre>
         <div class="feature"><strong>DeepSeek balance</strong><span>Official API balance with granted / topped-up split, CNY or USD.</span></div>
         <div class="feature"><strong>Multi-account rotation</strong><span>Overview, usage and trend pages with sparkline, prediction and slide animation.</span></div>
         <div class="feature"><strong>Standby clock / mascot</strong><span>Idle clock or lively animated mascot face, selectable rotation and screen-off.</span></div>
+        <div class="feature"><strong>Clock-only / face-only mode</strong><span>Main display can be usage pages, clock only or mascot face only; fetching, LED, screen-off and provisioning keep working.</span></div>
         <div class="feature"><strong>WiFi setup + web UI</strong><span>Captive portal provisioning; configure accounts, LED, screen and intervals on your LAN.</span></div>
         <div class="feature"><strong>Onboard RGB LED</strong><span>Status / off / steady red / steady green / multi-colour blink modes.</span></div>
         <div class="feature"><strong>Touch pads (PCB2)</strong><span>Two bare copper pads (GPIO0/GPIO1) for previous/next page, single-page refresh and standby wake.</span></div>
