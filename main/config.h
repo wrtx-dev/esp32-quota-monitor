@@ -42,5 +42,5 @@
 // Application info
 #define APP_NAME "OpenCode Monitor"
 #ifndef APP_VERSION
-#define APP_VERSION "1.6.0"
+#define APP_VERSION "1.6.1"
 #endif
