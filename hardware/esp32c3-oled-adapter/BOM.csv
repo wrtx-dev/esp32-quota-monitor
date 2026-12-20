@@ -1,0 +1,9 @@
+Board,Designator,Footprint,Part,Value,Quantity,Side,Notes
+PCB1,J1,PinSocket_1x09_ZeroLeft,2.54mm 1x9 straight female header,PIN_SOCKET_1x09,1,Bottom (back),ESP32-C3-Zero pads 1-9
+PCB1,J2,PinSocket_1x09_ZeroRight,2.54mm 1x9 straight female header,PIN_SOCKET_1x09,1,Bottom (back),ESP32-C3-Zero pads 18-10
+PCB1,J3,PinSocket_1x04_P2.54mm,2.54mm 1x4 straight female header,PIN_SOCKET_1x04,1,Top (front),0.96in SSD1306 I2C OLED
+PCB2,J1,PinSocket_1x09_ZeroLeft,2.54mm 1x9 straight female header,PIN_SOCKET_1x09,1,Top,ESP32-C3-Zero pads 1-9
+PCB2,J2,PinSocket_1x09_ZeroRight,2.54mm 1x9 straight female header,PIN_SOCKET_1x09,1,Top,ESP32-C3-Zero pads 18-10
+PCB2,J3,PinSocket_1x04_RA,2.54mm 1x4 right-angle female header,PIN_SOCKET_1x04_RA,1,Top,Vertical OLED (header at bottom / module rotated 180 deg)
+PCB2,TP1,TouchPad_14mm,Bare copper pad (PCB only),TOUCH0,1,Top,14x14mm exposed copper pad wired to GPIO0 (no part to solder)
+PCB2,TP2,TouchPad_14mm,Bare copper pad (PCB only),TOUCH1,1,Top,14x14mm exposed copper pad wired to GPIO1 (no part to solder)
