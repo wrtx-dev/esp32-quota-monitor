@@ -19,6 +19,8 @@ void display_flush(void);
 void display_set_power(bool on);
 bool display_is_powered(void);
 void display_set_contrast(uint8_t contrast);
+// Rotate the whole panel 180 degrees using SSD1306 segment/COM remap commands.
+void display_set_flip(bool flip);
 
 // Page transition animation: draw the next screen into the off-screen buffer
 // with display_alt_begin(), then call display_alt_slide() to slide it in

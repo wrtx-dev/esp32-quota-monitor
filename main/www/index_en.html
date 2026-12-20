@@ -187,6 +187,14 @@
     </div>
 
     <div class="field">
+      <label for="displayFlip">Display orientation</label>
+      <select id="displayFlip">
+        <option value="0">Normal</option>
+        <option value="1">Flipped 180°</option>
+      </select>
+    </div>
+
+    <div class="field">
       <label for="screenMode">Main display</label>
       <select id="screenMode">
       <option value="usage">Usage pages (overview / usage / trend)</option>
@@ -526,6 +534,7 @@ function applyStatus(s) {
     $('scrContrast').value = sc.contrast || 207;
     $('scrContrastVal').textContent = $('scrContrast').value;
     $('clkTimeout').value = sc.clock === undefined ? 30 : sc.clock;
+    $('displayFlip').value = sc.flip ? '1' : '0';
     $('screenMode').value = sc.mode || 'usage';
     $('standbyMode').value = sc.standby || 'both';
     $('scrTimeout').value = sc.off === undefined ? 0 : sc.off;
@@ -666,6 +675,7 @@ $('cfg').addEventListener('submit', async (e) => {
       contrast: Number($('scrContrast').value) || 207,
       clock: Math.max(0, Number($('clkTimeout').value) || 0),
       mode: $('screenMode').value,
+      flip: $('displayFlip').value === '1',
       standby: $('standbyMode').value,
       off: Math.max(0, Number($('scrTimeout').value) || 0),
       tz: tzOffset,

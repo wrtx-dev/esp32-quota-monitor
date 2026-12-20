@@ -257,6 +257,7 @@ function collectProvisionConfig() {
   if (off !== null) screen.off = off;
   const tz = numValue('cfgTz');
   if (tz !== null) screen.tz = tz;
+  if ($('cfgFlip') && $('cfgFlip').checked) screen.flip = true;
   if (Object.keys(screen).length) cfg.screen = screen;
 
   // Optional OLED address / I2C pins (blank = firmware defaults 0x3C / GPIO4 / GPIO5).

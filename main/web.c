@@ -345,6 +345,7 @@ static esp_err_t status_handler(httpd_req_t *req)
 
     cJSON *scr = cJSON_AddObjectToObject(root, "screen");
     cJSON_AddNumberToObject(scr, "contrast", cfg.screen_contrast);
+    cJSON_AddBoolToObject(scr, "flip", cfg.display_flip != 0);
     cJSON_AddNumberToObject(scr, "clock", cfg.clock_timeout_sec);
     const char *stby = "clock";
     if (cfg.standby_mode == STANDBY_FACE) stby = "face";
@@ -723,6 +724,9 @@ static void apply_settings_json(const cJSON *root, settings_t *cfg, bool preserv
                     if (v > 255) v = 255;
                     cfg->screen_contrast = (uint8_t)v;
                 }
+                if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "flip")) && cJSON_IsBool(js)) {
+                    cfg->display_flip = cJSON_IsTrue(js) ? 1 : 0;
+                }
                 if ((js = cJSON_GetObjectItemCaseSensitive(jscr, "clock")) && cJSON_IsNumber(js)) {
                     int v = js->valueint;
                     if (v < 0) v = 0;
@@ -963,6 +967,7 @@ static esp_err_t backup_handler(httpd_req_t *req)
 
     cJSON *scr = cJSON_AddObjectToObject(st, "screen");
     cJSON_AddNumberToObject(scr, "contrast", cfg.screen_contrast);
+    cJSON_AddBoolToObject(scr, "flip", cfg.display_flip != 0);
     cJSON_AddStringToObject(scr, "mode", screen_mode_name(cfg.screen_mode));
     cJSON_AddNumberToObject(scr, "clock", cfg.clock_timeout_sec);
     cJSON_AddStringToObject(scr, "standby", standby_mode_name(cfg.standby_mode));

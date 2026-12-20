@@ -217,6 +217,10 @@
 
 ## 功能改进
 
+### [x] U06 显示翻转 180°
+- 位置：`main/settings.*`、`main/display.*`、`main/main.c`、`main/web.c`、`main/provision.c`、`main/www/index_{zh,en}.html`、`web-flasher`、文档
+- 实现：新增 `display_flip`（NVS `flip`，`screen.flip` JSON 字段，默认关闭）；`display_set_flip()` 通过 SSD1306 段重映射/COM 扫描方向命令 `0xA0/0xC0`（翻转）与 `0xA1/0xC8`（正常）实现整屏 180° 翻转；配置修改后立即生效并重绘，无需重启；网页设置页、烧录配置表单、`/status`、`/save`、备份导出/导入及文档同步。
+
 ### [x] U05 OTA 固件升级（仅稳定版通道）+ 网站正式/测试通道 + 屏幕天数提示
 - 位置：`partitions.csv`、`main/ota.c/.h`、`main/main.c`、`main/web.c`、`main/ui.c`、`main/www/index_{zh,en}.html`、`web-flasher/scripts/sync-firmware.sh`、`flasher.js/site.js/build-pages.py`
 - OTA：双 OTA 分区+otadata、启动回滚；每日检查 stable manifest，按三段版本号比较（稳定版同版本高于 `-test` 后缀），HTTPS 流式下载到备用分区并校验 size/SHA-256 后切换重启；主循环在 OTA 任务期间暂停 fetch 任务。网页「设备与备份」可手动检查/安装并显示进度；OLED 在可用页面轮换中加入 OTA 提示页，检测到更新时临时展示 4 秒，显示新版本与“已发布 N 天”。

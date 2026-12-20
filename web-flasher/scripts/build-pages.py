@@ -449,6 +449,9 @@ ZH_HOME = dict(
             <div><label for="cfgOledScl">SCL 引脚（GPIO）</label><input type="number" id="cfgOledScl" min="2" max="21" step="1" placeholder="5"></div>
           </div>
           <p class="hint">VCC 接 3V3、GND 接 GND，无需配置。可用引脚 GPIO2–8、GPIO20–21（GPIO0/GPIO1 为 PCB2 触摸焊盘、GPIO9 为 BOOT、GPIO10 为板载 LED，均已保留）；地址范围 0x08–0x77。</p>
+          <div class="cfg-checks">
+            <label><input type="checkbox" id="cfgFlip"> 显示翻转 180°（适配倒装 OLED 屏幕）</label>
+          </div>
           <h3>设备设置</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">界面语言</label><select id="cfgLang"><option value="">默认（中文）</option><option value="zh">中文</option><option value="en">English</option></select></div>
@@ -867,6 +870,9 @@ EN_HOME = dict(
             <div><label for="cfgOledScl">SCL pin (GPIO)</label><input type="number" id="cfgOledScl" min="2" max="21" step="1" placeholder="5"></div>
           </div>
           <p class="hint">VCC goes to 3V3 and GND to GND — nothing to configure here. Usable pins: GPIO2–8, GPIO20–21 (GPIO0/GPIO1 are PCB2 touch pads, GPIO9 is BOOT and GPIO10 is the onboard LED — all reserved); address range 0x08–0x77.</p>
+          <div class="cfg-checks">
+            <label><input type="checkbox" id="cfgFlip"> Flip display 180° (for inverted OLED mounting)</label>
+          </div>
           <h3>Device settings</h3>
           <div class="cfg-grid">
             <div><label for="cfgLang">Language</label><select id="cfgLang"><option value="">Default (Chinese)</option><option value="zh">中文</option><option value="en">English</option></select></div>

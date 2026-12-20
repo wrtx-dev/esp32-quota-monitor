@@ -114,7 +114,7 @@
     - 数据刷新间隔（15–3600 秒，默认 60 秒）
     - 界面语言（中文 / English），切换后页面立即以新语言重载
     - 板载 LED：模式（状态指示 / 关闭 / 红色常亮 / 绿色常亮 / 多色闪烁）、亮度
-    - 屏幕：OLED I2C 地址与 SDA/SCL 引脚（默认 0x3C/GPIO4/GPIO5，修改后自动重启）、对比度（20–255）、
+    - 屏幕：OLED I2C 地址与 SDA/SCL 引脚（默认 0x3C/GPIO4/GPIO5，修改后自动重启）、对比度（20–255）、显示方向翻转 180°、
       主屏显示（用量页面 / 仅时钟 / 仅表情）、待机时间（0–3600 秒）、待机显示（仅时钟 / 仅表情 / 时钟与表情轮播）、息屏超时（0–3600 秒）、时区（UTC -12..14）
     - **待机表情（可多选 + 轮换）**：开心 / 飙车 / 好奇平静 / 担心 / 紧张 / 晕头转向 / 睡着逐个开关；
       待机显示表情时每「轮换间隔」按 开心 → 飙车 → 好奇 → 担心 → 紧张 → 晕头转向 → 睡着 的顺序在已启用表情间循环
@@ -178,6 +178,7 @@ idf.py -p /dev/cu.usbmodem* flash monitor
 | OLED I2C 地址 | `0x3C`（`0x08–0x77`） | ✅（修改后自动重启） | ✅ |
 | OLED SDA / SCL 引脚 | GPIO4 / GPIO5（可用 GPIO2–8、GPIO20–21；GPIO0/1/9/10 保留给触摸/BOOT/LED，SDA≠SCL；VCC=3V3、GND=GND 无需配置） | ✅（修改后自动重启） | ✅ |
 | 屏幕对比度 | 207（20–255） | ✅ | ✅ |
+| 显示翻转 180° | 关闭（`normal` / `flip`） | ✅（立即生效） | ✅ |
 | 待机时间（进入待机） | 30 秒（0 = 关闭待机，最大 3600） | ✅ | ✅ |
 | 主屏显示 | 用量页面（`usage` / `clock` / `face`） | ✅ | ✅ |
 | 待机显示 | 时钟与表情轮播（`clock` / `face` / `both`） | ✅ | ✅ |
@@ -250,7 +251,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
   "led": { "mode": "green", "brightness": 50 },
   "oled": { "addr": 60, "sda": 4, "scl": 5 },
   "face": { "idle": true, "happy": true, "worried": true, "stressed": true, "dizzy": true, "sleepy": true, "racing": true },
-  "screen": { "contrast": 207, "mode": "usage", "clock": 30, "standby": "both", "off": 0, "tz": 8 },
+  "screen": { "contrast": 207, "flip": false, "mode": "usage", "clock": 30, "standby": "both", "off": 0, "tz": 8 },
   "display": { "overview": true, "trend": true,
                "rolling": true, "weekly": true, "monthly": true, "ds_breakdown": true },
   "accounts": [
@@ -265,7 +266,7 @@ python3 -m venv /tmp/fontgen && /tmp/fontgen/bin/pip install pillow
 `led.mode` 取值 `status` / `off` / `red` / `green` / `rainbow`，`brightness` 为 5–100。
 `oled`：`addr` 为 7 位 I2C 地址（0x08–0x77，默认 60=0x3C），`sda`/`scl` 为引脚（GPIO2–8、GPIO20–21，默认 4/5，SDA≠SCL；GPIO0/1/9/10 保留，非法值被忽略）。
 `face`：7 个布尔开关（`idle/happy/worried/stressed/dizzy/sleepy/racing`），至少需开启一个；`racing` 既是独立可轮换表情，也是开心情绪中的彩蛋。
-`screen`：`contrast` 20–255，`mode` 为主屏显示（`usage` 用量页面 / `clock` 仅时钟 / `face` 仅表情，默认 `usage`），`clock` 为待机时间（0–3600 秒，0 = 关闭待机），`standby` 为待机显示
+`screen`：`contrast` 20–255，`flip` 为显示翻转 180°（布尔，默认 false），`mode` 为主屏显示（`usage` 用量页面 / `clock` 仅时钟 / `face` 仅表情，默认 `usage`），`clock` 为待机时间（0–3600 秒，0 = 关闭待机），`standby` 为待机显示
 （`clock` / `face` / `both`），`off` 为息屏时间（0–3600 秒，0 = 不熄屏），`tz` 为 UTC 偏移小时（-12..14）。
 `display`：各布尔开关控制 OLED 页面与字段；若 `rolling/weekly/monthly` 全为 false，会自动强制开启 `rolling`。
 只修改 LED、屏幕、显示内容或语言时不会重置已抓取的账号数据（不会触发额外请求）；网页保存会唤醒屏幕并重置空闲计时。

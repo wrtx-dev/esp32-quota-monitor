@@ -908,6 +908,7 @@ static void monitor_loop(void)
     uint8_t standby_face_mood = FACE_HAPPY;  // expression currently shown in standby
     uint32_t last_standby_rotate = 0;
     uint8_t applied_contrast = cfg.screen_contrast;
+    uint8_t applied_flip = cfg.display_flip;
     settings_t prev;
     memset(&prev, 0, sizeof(prev));
 
@@ -961,6 +962,11 @@ static void monitor_loop(void)
         if (cfg.screen_contrast != applied_contrast) {
             applied_contrast = cfg.screen_contrast;
             display_set_contrast(applied_contrast);
+        }
+        if (cfg.display_flip != applied_flip) {
+            applied_flip = cfg.display_flip;
+            display_set_flip(applied_flip != 0);
+            last_render = 0;
         }
 
         // Settings changed from the LAN web page (or first iteration):
@@ -1371,6 +1377,7 @@ void app_main(void)
         ESP_LOGE(TAG, "OLED init failed (addr 0x%02X SDA=%d SCL=%d), continuing without display",
                  cfg.oled_addr, cfg.oled_sda, cfg.oled_scl);
     } else {
+        display_set_flip(cfg.display_flip != 0);
         uint8_t detected = display_i2c_addr();
         if (detected != cfg.oled_addr) {
             ESP_LOGI(TAG, "OLED auto-detected at 0x%02X (configured 0x%02X), saving address",

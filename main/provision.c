@@ -139,6 +139,10 @@ static bool apply_json(const cJSON *root, settings_t *cfg)
             if (v > 255) v = 255;
             cfg->screen_contrast = (uint8_t)v;
         }
+        const cJSON *jflip = cJSON_GetObjectItemCaseSensitive(j, "flip");
+        if (cJSON_IsBool(jflip)) {
+            cfg->display_flip = cJSON_IsTrue(jflip) ? 1 : 0;
+        }
         if (get_number(j, "clock", &v)) {
             if (v < 0) v = 0;
             if (v > 3600) v = 3600;

@@ -24,6 +24,7 @@ static uint8_t s_alt[OLED_HEIGHT / 8][OLED_WIDTH];  // off-screen frame for tran
 static uint8_t s_old[OLED_HEIGHT / 8][OLED_WIDTH];  // snapshot of the previous frame
 static bool s_use_alt;                              // drawing into s_alt (off-screen)
 static bool s_panel_on = true;                       // false while display is powered down
+static bool s_flip_applied;                          // current 180-degree flip state
 static int64_t s_power_retry_at_us;                  // retry throttle after I2C failure
 static bool s_power_unsynced;                       // last power write failed
 
@@ -89,6 +90,7 @@ esp_err_t display_init(uint8_t addr, int sda_pin, int scl_pin)
     }
     s_use_alt = false;
     s_panel_on = true;
+    s_flip_applied = false;
     s_power_unsynced = false;
     s_power_retry_at_us = 0;
     s_addr = 0;
@@ -214,6 +216,27 @@ void display_set_contrast(uint8_t contrast)
     if (contrast < 20) contrast = 20;
     uint8_t cmds[2] = { 0x81, contrast };
     write_cmds(cmds, sizeof(cmds));
+}
+
+void display_set_flip(bool flip)
+{
+    if (!s_ready) return;
+    if (s_flip_applied == flip) return;
+    // Normal: segment remap (0xA1) + COM scan reverse (0xC8).
+    // 180-degree: normal segment mapping (0xA0) + normal COM scan (0xC0).
+    uint8_t cmds[2];
+    if (flip) {
+        cmds[0] = 0xA0;
+        cmds[1] = 0xC0;
+    } else {
+        cmds[0] = 0xA1;
+        cmds[1] = 0xC8;
+    }
+    if (write_cmds(cmds, sizeof(cmds)) == ESP_OK) {
+        s_flip_applied = flip;
+    } else {
+        ESP_LOGW(TAG, "OLED flip command failed");
+    }
 }
 
 static void flush_main(void)

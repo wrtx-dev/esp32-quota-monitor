@@ -59,6 +59,7 @@ typedef struct {
     uint8_t led_mode;       // LED_MODE_*
     uint8_t led_brightness; // 5..100 (%)
     uint8_t screen_contrast;      // 20..255 (SSD1306 contrast)
+    uint8_t display_flip;         // 1 = rotate OLED 180 degrees
     uint16_t clock_timeout_sec;   // idle seconds before standby starts, 0 = off
     uint8_t standby_mode;         // STANDBY_CLOCK / FACE / BOTH
     uint8_t screen_mode;          // SCREEN_MODE_USAGE / CLOCK / FACE

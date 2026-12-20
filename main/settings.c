@@ -42,6 +42,7 @@ static void load_locked(void)
     s_settings.led_mode = LED_MODE_STATUS;
     s_settings.led_brightness = 50;
     s_settings.screen_contrast = 207;
+    s_settings.display_flip = 0;
     s_settings.clock_timeout_sec = 30;
     s_settings.standby_mode = STANDBY_BOTH;
     s_settings.screen_mode = SCREEN_MODE_USAGE;
@@ -91,6 +92,9 @@ static void load_locked(void)
     if (nvs_get_u8(h, "scr_c", &u8) == ESP_OK) {
         if (u8 < 20) u8 = 20;
         s_settings.screen_contrast = u8;
+    }
+    if (nvs_get_u8(h, "flip", &u8) == ESP_OK && u8 <= 1) {
+        s_settings.display_flip = u8;
     }
     uint16_t u16;
     if (nvs_get_u16(h, "clk_to", &u16) == ESP_OK && u16 <= 3600) {
@@ -193,6 +197,7 @@ static bool save_locked(const settings_t *cfg)
     NVS_WRITE(nvs_set_u8(h, "ledm", cfg->led_mode));
     NVS_WRITE(nvs_set_u8(h, "ledbr", cfg->led_brightness));
     NVS_WRITE(nvs_set_u8(h, "scr_c", cfg->screen_contrast));
+    NVS_WRITE(nvs_set_u8(h, "flip", cfg->display_flip));
     NVS_WRITE(nvs_set_u16(h, "clk_to", cfg->clock_timeout_sec));
     NVS_WRITE(nvs_set_u8(h, "stby", cfg->standby_mode));
     NVS_WRITE(nvs_set_u8(h, "scr_mode", cfg->screen_mode));
